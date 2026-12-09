@@ -14,11 +14,11 @@
         <nav class="navbar navbar-expand-sm navbar-toggleable-sm border-bottom box-shadow mb-4 app-navbar">
             <div class="container-fluid">
                 <a class="navbar-brand nav-link" asp-area="" asp-controller="Home" asp-action="Index">La Llama del Bosque · Inicio</a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
+                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#app-menu" aria-controls="app-menu"
+                        aria-expanded="false" aria-label="Abrir o cerrar menú">
                     <span class="navbar-toggler-icon"></span>
                 </button>
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
+                <div id="app-menu" class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
                     <ul class="navbar-nav flex-grow-1">
                         <li class="nav-item">
                             <a class="nav-link" asp-area="" asp-controller="Credit" asp-action="Index">Cobros y créditos de clientes</a>
@@ -73,6 +73,7 @@
     <script src="~/js/site.js" asp-append-version="true"></script>
     <script src="~/js/enterToTab.js"></script>
     <partial name="_SearchableSelectsPartial" />
+    <script src="~/js/money-fields.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>

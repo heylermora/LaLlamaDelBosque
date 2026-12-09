@@ -845,10 +845,40 @@ span.material-icons.star {
 .cash-fund-field[hidden], [data-add-fund][hidden], [data-external-reference][hidden] { display: none; }
 .cash-split { display: flex; flex-wrap: wrap; gap: .5rem; }
 .cash-split label { flex: 1 1 7.5rem; }
-.cash-sinpe-table td { vertical-align: middle; padding-block: .5rem; }
-.cash-sinpe-table .action-column, .cash-row-actions { min-width: 9.5rem; }
-.cash-row-actions .btn { white-space: nowrap; }
-.cash-row-actions .entry-status { font-size: .78rem; }
+/* Compact movement rows keep the record state next to its actions. */
+.shift-quick-actions { display: flex; flex-wrap: wrap; gap: .5rem; }
+.cash-list-header, .cash-list-total { display: flex; justify-content: space-between; align-items: center; gap: .75rem; }
+.cash-list-header { margin-bottom: .5rem; }
+.cash-list-total { padding: .6rem .65rem; border-top: 1px solid var(--border-color); }
+
+.cash-sinpe-table { width: 100%; table-layout: fixed; }
+.cash-sinpe-table th, .cash-sinpe-table td { vertical-align: middle; padding: .45rem .55rem; }
+.cash-sinpe-table .sinpe-amount { width: 7.5rem; }
+.cash-sinpe-table .sinpe-check { width: 7rem; text-align: center; }
+.cash-sinpe-table .sinpe-actions { width: 14rem; }
+.cash-sinpe-table td .form-control { padding: .38rem .5rem; min-height: 2.25rem; }
+.cash-entry-toolbar { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: .35rem; }
+.cash-entry-toolbar .btn { white-space: nowrap; min-height: 2rem; padding: .25rem .55rem; font-size: .82rem; }
+.cash-entry-toolbar .entry-status {
+    margin: 0 auto 0 0; padding: .18rem .42rem; border-radius: .4rem;
+    background: #fff2d5; color: #694913; font-size: .75rem; line-height: 1.3;
+}
+.is-saved .cash-entry-toolbar .entry-status { background: #e7f5ed; color: #185938; }
+.provider-row-actions { width: 14rem; }
+
+@media (max-width: 767px) {
+    .cash-sinpe-table, .cash-sinpe-table tbody { display: block; }
+    .cash-sinpe-table thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+    .cash-sinpe-table tr {
+        display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem .65rem;
+        margin-bottom: .65rem; padding: .65rem; border: 1px solid var(--border-color); border-radius: .55rem;
+    }
+    .cash-sinpe-table td { display: block; min-width: 0; padding: 0; border: 0; }
+    .cash-sinpe-table td[data-label]::before { content: attr(data-label); display: block; font-size: .76rem; font-weight: 600; }
+    .cash-sinpe-table td.sinpe-check { width: auto; text-align: start; }
+    .cash-sinpe-table td.cash-row-actions { grid-column: 1 / -1; padding-top: .45rem; border-top: 1px solid var(--border-color); }
+    .cash-entries .provider-row-actions { width: 100%; }
+}
 .cash-entry.is-saved .save-entry { display: none; }
 .cash-entries td { vertical-align: top; }
 .cash-optional-table { overflow: visible; }
@@ -868,5 +898,82 @@ span.material-icons.star {
 .is-pasting .calendar-day { min-height: 3.25rem; padding: .15rem; }
 .calendar-paste { flex: 1; width: 100%; }
 
-.movement-tabs ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.movement-tabs ol { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .operations-page [data-movement-panel][hidden] { display: none; }
+
+/* Design system · money fields */
+.ds-money-field {
+    display: block;
+    position: relative;
+    min-width: 0;
+}
+
+.ds-money-field input {
+    font-variant-numeric: tabular-nums;
+}
+
+.ds-money-display {
+    display: none;
+    position: absolute;
+    inset: 0 .75rem;
+    align-items: center;
+    overflow: hidden;
+    white-space: nowrap;
+    color: var(--text-main);
+    font-variant-numeric: tabular-nums;
+    pointer-events: none;
+}
+
+.ds-money-filled:not(:focus-within) input { color: transparent; }
+.ds-money-filled:not(:focus-within) .ds-money-display { display: flex; }
+
+.app-body :where(a, button, summary):focus-visible {
+    outline: .125rem solid var(--primary-strong);
+    outline-offset: .15rem;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .app-body .btn { transition: none; }
+    .app-body .btn:hover { transform: none; }
+}
+
+.cash-ledger {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 1.5rem clamp(1.5rem, 5vw, 4rem);
+}
+
+.cash-ledger-item {
+    padding: .8rem 0;
+    border-bottom: 1px solid var(--border-color);
+}
+
+.cash-ledger-item .form-label,
+.cash-ledger-total {
+    font-weight: 600;
+}
+
+.cash-ledger-total {
+    display: flex;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    gap: .25rem 1rem;
+}
+
+.cash-ledger-item summary { font-size: .875rem; color: var(--primary-strong); }
+.cash-ledger-note {
+    padding: .55rem .75rem;
+    border-radius: var(--radius-sm);
+    background: var(--surface-soft);
+    font-size: .875rem;
+}
+.cash-ledger-note > div { display: flex; align-items: center; gap: .35rem; }
+.cash-ledger-note .material-icons { font-size: 1rem; }
+.cash-ledger-note.is-match .material-icons { color: var(--success); }
+.cash-ledger-note-detail { display: block; margin-inline-start: 1.35rem; }
+
+@media (max-width: 767.98px) {
+    .cash-ledger { grid-template-columns: 1fr; gap: 0; }
+}
+
+.cash-fund-options summary { color: var(--primary-strong); font-size: .875rem; }

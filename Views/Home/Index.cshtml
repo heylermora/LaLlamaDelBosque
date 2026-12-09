@@ -1,4 +1,4 @@
-@model LaLlamaDelBosque.Models.SummaryModel
+﻿@model LaLlamaDelBosque.Models.SummaryModel
 
 @{
     ViewData["Title"] = "Inicio";
@@ -36,6 +36,18 @@
                 <a class="btn btn-outline-primary" asp-controller="Credit" asp-action="Index">
                     <span class="material-icons align-middle" style="font-size:18px;">payments</span>
                     Ver créditos
+                </a>
+                <a class="btn btn-outline-primary" asp-controller="Schedule" asp-action="QuickMovement" asp-route-section="sinpe">
+                    <span class="material-icons align-middle" aria-hidden="true">payments</span>
+                    Registrar SINPE
+                </a>
+                <a class="btn btn-outline-primary" asp-controller="Schedule" asp-action="QuickMovement" asp-route-section="proveedores">
+                    <span class="material-icons align-middle" aria-hidden="true">local_shipping</span>
+                    Pagar proveedor
+                </a>
+                <a class="btn btn-outline-primary" asp-controller="Schedule" asp-action="QuickMovement" asp-route-section="premios">
+                    <span class="material-icons" aria-hidden="true">emoji_events</span>
+                    Pagar premio
                 </a>
             </div>
         </div>

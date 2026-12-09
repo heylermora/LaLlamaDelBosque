@@ -36,7 +36,7 @@
     }
 
     function enhance(select) {
-        if (select.dataset.searchableSelectReady || select.multiple) return;
+        if (select.dataset.searchableSelectReady || select.multiple || select.hasAttribute("data-native-select")) return;
 
         select.dataset.searchableSelectReady = "true";
         select.id ||= `ordered-select-${++generatedId}`;

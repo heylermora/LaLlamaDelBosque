@@ -17,7 +17,23 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
 
     public IActionResult Index(DateTime? shiftDate) => RedirectToAction(nameof(Turn), new { shiftDate });
 
-    public IActionResult Turn(DateTime? shiftDate)
+    [HttpGet]
+    public IActionResult QuickMovement(string? section)
+    {
+        if(section is not ("sinpe" or "proveedores" or "premios"))
+            return BadRequest();
+
+        var candidates = QuickMovementShifts();
+        if(candidates.Count == 1)
+        {
+            var shift = candidates[0];
+            return RedirectToAction("Movements", "Note", new { shiftDate = shift.CreatedDate.ToString("yyyy-MM-dd"),
+                scheduleId = shift.Id, section });
+        }
+        return RedirectToAction(nameof(Turn), "Schedule", new { quick = section }, "choose-quick-shift");
+    }
+
+    public IActionResult Turn(DateTime? shiftDate, string? quick)
     {
         var date = shiftDate?.Date ?? Now.Date;
         if(!ModelState.IsValid || !ValidDate(date))
@@ -34,6 +50,11 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         }
 
         ViewBag.Now = Now;
+        if(quick is "sinpe" or "proveedores" or "premios")
+        {
+            ViewBag.QuickSection = quick;
+            ViewBag.QuickShifts = QuickMovementShifts();
+        }
         ViewBag.ShiftDate = date;
         ViewBag.CalendarSchedules = Schedules.Schedules.GroupBy(schedule => schedule.CreatedDate.Date)
             .ToDictionary(group => group.Key, group => group.OrderBy(schedule => schedule.CreatedDate).ToList());
@@ -43,10 +64,15 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         ViewBag.Editable = Schedules.Schedules.Where(CanEdit).Select(schedule => schedule.Id).ToHashSet();
         ViewBag.DayNotes = (Cash.Notes ?? JsonFile.ReadOrDefault("Notes", new NoteModel()).Notes)
             .Where(note => note.ShiftDate.Date == date).ToList();
-        ViewBag.DayPrizeDrafts = Schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == date)
-            .SelectMany(schedule => Cash.ShiftPrizes.GetValueOrDefault(schedule.Id) ?? []).Sum(prize => prize.CashPaid);
-        ViewBag.DayProviderDrafts = Schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == date)
-            .SelectMany(schedule => Cash.ShiftProviders.GetValueOrDefault(schedule.Id) ?? [])
+        var dayShifts = Schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == date).ToList();
+        var activeMovements = dayShifts.ToDictionary(shift => shift.Id, shift => new CashRegisterClose
+        {
+            Providers = Cash.ShiftProviders.GetValueOrDefault(shift.Id) ?? [],
+            PrizePayments = (Cash.ShiftPrizes.GetValueOrDefault(shift.Id) ?? []).Sum(prize => prize.CashPaid)
+        });
+        ViewBag.ActiveMovements = activeMovements;
+        ViewBag.DayPrizeDrafts = activeMovements.Values.Sum(draft => draft.PrizePayments);
+        ViewBag.DayProviderDrafts = activeMovements.Values.SelectMany(draft => draft.Providers)
             .Concat(Cash.PendingProviders.GetValueOrDefault(date.ToString("yyyy-MM-dd")) ?? []).ToList();
         return View(Schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == date)
             .OrderBy(schedule => schedule.CreatedDate));
@@ -164,6 +190,16 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         Schedules.Schedules.Remove(schedule);
         SaveSchedules();
         return Day(schedule.CreatedDate);
+    }
+
+    private List<Schedule> QuickMovementShifts()
+    {
+        var now = Now;
+        var closed = Cash.CashClosings.Select(close => close.ScheduleId).ToHashSet();
+        var eligible = Schedules.Schedules.Where(shift => !shift.IsCompleted && !closed.Contains(shift.Id)
+            && shift.CreatedDate <= now && shift.FinishDate.Date >= now.Date).OrderBy(shift => shift.CreatedDate).ToList();
+        var inProgress = eligible.Where(shift => shift.FinishDate >= now).ToList();
+        return inProgress.Count > 0 ? inProgress : eligible;
     }
 
     private IActionResult ShiftForm(Schedule schedule)

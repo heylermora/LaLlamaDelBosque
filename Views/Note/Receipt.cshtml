@@ -10,10 +10,17 @@
     @if(TempData["SuccessMessage"] is string success) { <p class="alert alert-success" role="status">@success</p> }
     <p>@Model.ShiftDate.ToString("dd/MM/yyyy") · @Model.ClosedBy</p>
     <dl class="row">
+        <dt class="col-7">Caja inicial</dt><dd class="col-5">@Model.InitialCash.ToCRC()</dd>
+        @if(Model.DailyLotterySales is double banca)
+        {
+            <dt class="col-7">Banca (total del día)</dt><dd class="col-5">@banca.ToCRC()</dd>
+        }
         <dt class="col-7">Efectivo contado</dt><dd class="col-5">@((Model.CountedCash ?? Model.FinalCash).ToCRC())</dd>
         <dt class="col-7">Quedó en caja</dt><dd class="col-5">@Model.FinalCash.ToCRC()</dd>
         <dt class="col-7">Guardado aparte</dt><dd class="col-5">@Model.CashRemoved.ToCRC()</dd>
-        <dt class="col-7">Fondo de proveedores contado</dt><dd class="col-5">@Model.ProviderFinalCash.ToCRC()</dd>
+        <dt class="col-7">Proveedores inicial</dt><dd class="col-5">@Model.ProviderInitialCash.ToCRC()</dd>
+        <dt class="col-7">Suma proveedores</dt><dd class="col-5">@Model.ProviderTotal.ToCRC()</dd>
+        <dt class="col-7">Proveedores final</dt><dd class="col-5">@Model.ProviderFinalCash.ToCRC()</dd>
         <dt class="col-7">Cuentas por cobrar</dt><dd class="col-5">@Model.AccountsReceivable.ToCRC()</dd>
     </dl>
     <h2 class="h5">Cobros</h2>

@@ -1,34 +1,32 @@
-﻿using System.Globalization;
+using System.Globalization;
 
 namespace LaLlamaDelBosque.Utils
 {
     public static class MoneyExtensions
     {
-        public static string ToCRC(this int value)
+        private static readonly NumberFormatInfo Colones = new()
         {
-            return "₡ " + value.ToString("N0", CultureInfo.InvariantCulture);
-        }
+            NumberGroupSeparator = ".",
+            NumberDecimalSeparator = ","
+        };
 
-        // Double
-        public static string ToCRC(this double value)
+        public static string ToCRC(this int value) => ((decimal)value).ToCRC();
+
+        public static string ToCRC(this double value) => double.IsFinite(value)
+            ? Format(Math.Abs(value).ToString("#,0.##", Colones), value < 0)
+            : "₡0";
+
+        public static string ToCRC(this decimal value) =>
+            Format(Math.Abs(value).ToString("#,0.##", Colones), value < 0);
+
+        public static string ToCRC(this string value) =>
+            decimal.TryParse(value, out var amount) ? amount.ToCRC() : "₡0";
+
+        private static string Format(string amount, bool negative)
         {
-            return "₡ " + value.ToString("N0", CultureInfo.InvariantCulture);
-        }
-
-        // Decimal (recomendado para dinero)
-        public static string ToCRC(this decimal value)
-        {
-            return "₡ " + value.ToString("N0", CultureInfo.InvariantCulture);
-        }
-
-        public static string ToCRC(this string value)
-        {
-            if (decimal.TryParse(value, out var amount))
-            {
-                return "₡ " + amount.ToString("N0", CultureInfo.InvariantCulture);
-            }
-
-            return "₡ 0";
+            if (amount.Length >= 2 && amount[^2] == ',')
+                amount += "0";
+            return (negative && amount != "0" ? "−₡" : "₡") + amount;
         }
     }
 }

@@ -7,11 +7,17 @@
     var date = Model.ShiftDate.ToString("yyyy-MM-dd");
     var shiftId = (int)ViewBag.ScheduleId;
     var payments = (List<Note>)ViewBag.Payments;
-    var pending = payments.Count(payment => !payment.IsVerified);
+    var sinpes = payments.Where(payment => payment.PaymentMethod == NotePaymentMethod.SINPE).OrderBy(payment => payment.Id).ToList();
+    var cards = payments.Where(payment => payment.PaymentMethod == NotePaymentMethod.Tarjeta).ToList();
+    var pending = sinpes.Count(payment => !payment.IsVerified);
+    var prizes = Model.Prizes ?? [];
     var workers = (List<Worker>)ViewBag.Collaborators;
     var submitted = ViewBag.SubmittedForm as Microsoft.AspNetCore.Http.IFormCollection;
-    var cashOut = Model.ProviderPaidFromCash + (Model.Prizes?.Sum(prize => prize.FromMainCash) ?? 0);
-    var fundOut = Model.Providers.Sum(payment => payment.FromProviderFund) + (Model.Prizes?.Sum(prize => prize.FromProviderFund) ?? 0);
+    var previousFinal = ViewBag.PreviousFinalCash as double?;
+    var fundOut = Model.Providers.Sum(payment => payment.FromProviderFund) + prizes.Sum(prize => prize.FromProviderFund);
+
+    string? Entered(string name, double? fallback = null) => submitted is null
+        ? fallback?.ToString(CultureInfo.InvariantCulture) : submitted[name].ToString();
 }
 
 <div class="container operations-page py-3">
@@ -50,87 +56,137 @@
         </details>
     }
 
-    <section class="card card-body mb-4" aria-labelledby="cash-recorded">
-        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
-            <h2 id="cash-recorded" class="h5 mb-0">Movimientos registrados</h2>
-            <a class="btn btn-sm btn-outline-primary" asp-action="Movements" asp-route-shiftDate="@date" asp-route-scheduleId="@shiftId">Revisar movimientos</a>
-        </div>
-        @if(pending > 0)
-        {
-            <p class="alert alert-warning my-3" role="status">Cobros pendientes de comprobar: @pending.</p>
-        }
-        <div class="row row-cols-2 row-cols-md-4 g-3 my-1">
-            <div><small>SINPE</small><strong class="d-block">@payments.Where(payment => payment.PaymentMethod == NotePaymentMethod.SINPE).Sum(payment => payment.Value).ToCRC()</strong></div>
-            <div><small>Tarjeta</small><strong class="d-block">@payments.Where(payment => payment.PaymentMethod == NotePaymentMethod.Tarjeta).Sum(payment => payment.Value).ToCRC()</strong></div>
-            <div><small>Proveedores</small><strong class="d-block">@Model.ProviderTotal.ToCRC()</strong></div>
-            <div><small>Premios en efectivo</small><strong class="d-block">@Model.PrizePayments.ToCRC()</strong></div>
-        </div>
-        <details class="mt-2">
-            <summary>Ver detalle y fondos</summary>
-            <ul class="my-2">
-                @foreach(var payment in payments)
-                {
-                    <li>@payment.PaymentMethod · @payment.CustomerName @payment.Title · @payment.Value.ToCRC() @(!payment.IsVerified ? "· Por comprobar" : "")</li>
-                }
-                @foreach(var payment in Model.Providers)
-                {
-                    <li>@payment.Name · @payment.Amount.ToCRC()</li>
-                }
-                @foreach(var prize in Model.Prizes ?? [])
-                {
-                    <li>Premio @prize.AwardKey · @prize.Name · @prize.CashPaid.ToCRC() en efectivo · @prize.DebtOffset.ToCRC() a deuda</li>
-                }
-            </ul>
-            <dl class="row mb-0">
-                <dt class="col-8">Pagado desde caja principal</dt><dd class="col-4">@cashOut.ToCRC()</dd>
-                <dt class="col-8">Pagado desde el fondo de proveedores</dt><dd class="col-4">@fundOut.ToCRC()</dd>
-                <dt class="col-8">Pagado desde otros fondos</dt><dd class="col-4">@((Model.ProviderPaidExternally + (Model.Prizes?.Sum(prize => prize.ExternalAmount) ?? 0)).ToCRC())</dd>
-                <dt class="col-8">Rebajos de premios al cerrar</dt><dd class="col-4">@((Model.Prizes?.Sum(prize => prize.DebtOffset) ?? 0).ToCRC())</dd>
-                <dt class="col-8">Cuentas por cobrar antes del cierre</dt><dd class="col-4">@Model.AccountsReceivable.ToCRC()</dd>
-            </dl>
-        </details>
-    </section>
-
     <form asp-action="SaveCashClose" method="post" id="close-count-form" class="card card-body mb-4"
-          data-cash-out="@cashOut.ToString(CultureInfo.InvariantCulture)" data-fund-out="@fundOut.ToString(CultureInfo.InvariantCulture)">
+          data-previous-final="@previousFinal?.ToString(CultureInfo.InvariantCulture)"
+          data-fund-out="@fundOut.ToString(CultureInfo.InvariantCulture)">
         <input type="hidden" name="shiftDate" value="@date" />
         <input type="hidden" name="scheduleId" value="@shiftId" />
         <input type="hidden" name="revision" value="@ViewBag.Revision" />
-        <div class="d-flex align-items-center gap-2 mb-3">
-            <h2 class="h5 mb-0">Cuadre de efectivo</h2>
-            <details class="cash-help"><summary aria-label="Cómo contar el efectivo"><span class="material-icons" aria-hidden="true">info_outline</span></summary>
-                <p>Sume lo que queda en caja y lo que se guarda aparte. Ambos importes deben coincidir con el total contado.</p>
-            </details>
-        </div>
-        <div class="row g-3">
-            @foreach(var field in new[] {
-                ("initialCash", "Caja inicial", (double?)Model.InitialCash),
-                ("cashReceived", "Efectivo recibido", Model.CashReceived),
-                ("countedCash", "Efectivo total contado", Model.CountedCash),
-                ("finalCash", "Queda en caja", Model.FinalCash),
-                ("cashRemoved", "Se guarda aparte", Model.CashRemoved),
-                ("providerInitialCash", "Fondo inicial de proveedores", Model.ProviderInitialCash),
-                ("providerFinalCash", "Fondo de proveedores contado", Model.ProviderFinalCash)
-            })
-            {
-                <div class="col-6 col-lg-4">
-                    <label for="@field.Item1" class="form-label">@field.Item2</label>
-                    <input id="@field.Item1" name="@field.Item1" class="form-control" type="number" min="0" step="0.01" inputmode="decimal"
-                           required="@(field.Item1 == "countedCash")"
-                           value="@(submitted is null ? field.Item3?.ToString(CultureInfo.InvariantCulture) : submitted[field.Item1].ToString())" />
-                    @if(field.Item1 == "finalCash") { <small class="form-text">Referencia para el próximo turno: ₡40.000.</small> }
+
+        @if(pending > 0)
+        {
+            <p class="alert alert-info py-2" role="status">Hay @pending SINPE por comprobar.</p>
+        }
+
+        <div class="cash-ledger">
+            <div class="cash-ledger-column">
+                <div class="cash-ledger-item">
+                    <label for="initialCash" class="form-label">Caja inicial</label>
+                    <input id="initialCash" name="initialCash" class="form-control" type="number" data-money min="0" step="0.01"
+                           value="@Entered("initialCash")" aria-describedby="initial-cash-note" />
+                    <div id="initial-cash-note" class="cash-ledger-note mt-2" role="status" hidden>
+                        <div><span class="material-icons" aria-hidden="true"></span><strong></strong></div>
+                        <span class="cash-ledger-note-detail"></span>
+                    </div>
                 </div>
-            }
+                <div class="cash-ledger-item">
+                    <label for="countedCash" class="form-label">Efectivo</label>
+                    <input id="countedCash" name="countedCash" class="form-control" type="number" data-money min="0" step="0.01"
+                           value="@Entered("countedCash")" aria-describedby="counted-cash-help" required />
+                    <small id="counted-cash-help" class="form-text">Cuente todo el efectivo de caja antes de separar lo que va a dejar.</small>
+                </div>
+                <div class="cash-ledger-item">
+                    <label for="finalCash" class="form-label">Caja final</label>
+                    <input id="finalCash" name="finalCash" class="form-control" type="number" data-money min="0" step="0.01"
+                           value="@Entered("finalCash")" aria-describedby="final-cash-help cash-allocation" />
+                    <small id="final-cash-help" class="form-text">Monto que deja en caja. La referencia es ₡40.000.</small>
+                    <p id="cash-allocation" class="small mt-2 mb-0" role="status" hidden></p>
+                </div>
+                <div class="cash-ledger-item">
+                    <div class="cash-ledger-total"><span>SINPES</span><strong>@sinpes.Sum(payment => payment.Value).ToCRC()</strong></div>
+                    <details>
+                        <summary>Ver detalle de SINPE</summary>
+                        @if(sinpes.Count == 0) { <p class="small mb-0">No hay SINPE registrados.</p> }
+                        else
+                        {
+                            <ul class="small mb-0">
+                                @foreach(var payment in sinpes)
+                                {
+                                    <li>@payment.CustomerName @payment.Title · @payment.Value.ToCRC() @(!payment.IsVerified ? "· Por comprobar" : "")</li>
+                                }
+                            </ul>
+                        }
+                    </details>
+                </div>
+                <div class="cash-ledger-item">
+                    <div class="cash-ledger-total"><span>Banca</span><strong>@Model.DailyLotterySales.GetValueOrDefault().ToCRC()</strong></div>
+                    <small class="form-text">Total del día vendido en Tiempos.</small>
+                </div>
+                <div class="cash-ledger-item">
+                    <label for="cardTotal" class="form-label">Tarjeta</label>
+                    <input id="cardTotal" name="cardTotal" class="form-control" type="number" data-money min="0" step="0.01"
+                           value="@Entered("cardTotal", cards.Count > 0 ? cards.Sum(payment => payment.Value) : null)" />
+                </div>
+                <div class="cash-ledger-item">
+                    <div class="cash-ledger-total"><span>Total de premios pagados</span><strong>@Model.PrizePayments.ToCRC()</strong></div>
+                    <details>
+                        <summary>Ver detalle de premios</summary>
+                        @if(prizes.Count == 0) { <p class="small mb-0">No hay premios registrados.</p> }
+                        else
+                        {
+                            <ul class="small mb-1">
+                                @foreach(var prize in prizes)
+                                {
+                                    <li>
+                                        @(string.IsNullOrEmpty(prize.Name) ? "Premio" : prize.Name) · @prize.CashPaid.ToCRC() en efectivo
+                                        @if(prize.DebtOffset > 0) { <span> · @prize.DebtOffset.ToCRC() a la deuda</span> }
+                                        <ul>
+                                            @if(prize.FromProviderFund > 0) { <li>Fondo de proveedores · @prize.FromProviderFund.ToCRC()</li> }
+                                            @if(prize.FromMainCash > 0) { <li>Caja principal · @prize.FromMainCash.ToCRC()</li> }
+                                            @if(prize.ExternalAmount > 0) { <li>Otro fondo · @prize.ExternalAmount.ToCRC() · @prize.ExternalReference</li> }
+                                        </ul>
+                                    </li>
+                                }
+                            </ul>
+                            <p class="small mb-0">Total de rebajos al cerrar: @prizes.Sum(prize => prize.DebtOffset).ToCRC()</p>
+                        }
+                    </details>
+                </div>
+            </div>
+
+            <div class="cash-ledger-column">
+                <div class="cash-ledger-item">
+                    <label for="providerInitialCash" class="form-label">Proveedores inicial</label>
+                    <input id="providerInitialCash" name="providerInitialCash" class="form-control" type="number" data-money min="0" step="0.01"
+                           value="@Entered("providerInitialCash")" />
+                </div>
+                <div class="cash-ledger-item">
+                    <div class="cash-ledger-total"><span>Suma proveedores</span><strong>@Model.ProviderTotal.ToCRC()</strong></div>
+                    <details>
+                        <summary>Ver pagos y fondos</summary>
+                        @if(Model.Providers.Count == 0) { <p class="small mb-0">No hay pagos a proveedores registrados.</p> }
+                        else
+                        {
+                            <ul class="small mb-2">
+                                @foreach(var payment in Model.Providers)
+                                {
+                                    <li>@payment.Name · @payment.Amount.ToCRC() @(payment.FromExternal > 0 ? $"· {payment.Reference}" : "")</li>
+                                }
+                            </ul>
+                            <dl class="row small mb-0">
+                                <dt class="col-8">Fondo de proveedores</dt><dd class="col-4 text-end">@Model.Providers.Sum(payment => payment.FromProviderFund).ToCRC()</dd>
+                                <dt class="col-8">Caja principal</dt><dd class="col-4 text-end">@Model.ProviderPaidFromCash.ToCRC()</dd>
+                                <dt class="col-8">Otros fondos</dt><dd class="col-4 text-end">@Model.ProviderPaidExternally.ToCRC()</dd>
+                            </dl>
+                        }
+                    </details>
+                </div>
+                <div class="cash-ledger-item">
+                    <label for="providerFinalCash" class="form-label">Proveedores final</label>
+                    <input id="providerFinalCash" name="providerFinalCash" class="form-control" type="number" data-money min="0" step="0.01"
+                           value="@Entered("providerFinalCash")" aria-describedby="provider-fund-note" />
+                    <p id="provider-fund-note" class="form-text mb-0" role="status" hidden></p>
+                </div>
+                <div class="cash-ledger-item">
+                    <div class="cash-ledger-total"><span>Cuentas por cobrar</span><strong>@Model.AccountsReceivable.ToCRC()</strong></div>
+                    <small class="form-text">Saldo pendiente de créditos al consultar.</small>
+                </div>
+            </div>
         </div>
-        <dl class="row summary-panel rounded-3 p-3 mt-4 mb-2">
-            <dt class="col-8">Efectivo esperado</dt><dd class="col-4 text-end" id="summary-expected">@Model.ExpectedCash.ToCRC()</dd>
-            <dt class="col-8">Diferencia del conteo</dt><dd class="col-4 text-end" id="summary-difference">@Model.Difference.ToCRC()</dd>
-            <dt class="col-8">Diferencia al repartir caja</dt><dd class="col-4 text-end" id="summary-allocation">@Model.AllocationDifference.ToCRC()</dd>
-            <dt class="col-8">Fondo de proveedores esperado</dt><dd class="col-4 text-end" id="summary-provider-expected">@Model.ExpectedProviderCash.ToCRC()</dd>
-            <dt class="col-8">Diferencia del fondo de proveedores</dt><dd class="col-4 text-end" id="summary-provider-difference">@Model.ProviderDifference.ToCRC()</dd>
-        </dl>
-        <p id="close-status" role="status" class="small text-muted mb-2"></p>
-        <div><button id="submit-close" type="submit" class="btn btn-success" disabled="@(pending > 0)">Cerrar caja y finalizar turno</button></div>
+
+        <div class="border-top pt-3 mt-3">
+            <button type="submit" class="btn btn-success">Guardar cierre</button>
+        </div>
     </form>
 </div>
 

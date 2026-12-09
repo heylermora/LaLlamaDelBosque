@@ -1,11 +1,7 @@
 (() => {
     const cashForm = document.querySelector('#cash-form');
     if (!cashForm) return;
-    const card = document.querySelector('#card-record');
-    const prizes = document.querySelector('#prize-rows');
-    const formatMoney = value => new Intl.NumberFormat('es-CR', {
-        style: 'currency', currency: 'CRC'
-    }).format(Number(value) || 0);
+    const formatMoney = window.LlamaMoney.format;
     const toCents = value => Math.round((Number(value) || 0) * 100);
     const dirty = new Set();
     let inFlight = false;
@@ -37,27 +33,28 @@
 
     let rowSequence = 0;
 
-    function createPaymentRow(prefix) {
+    function createPaymentRow() {
         const row = document.createElement('tr');
         const key = `new-${Date.now()}-${++rowSequence}`;
         row.className = 'cash-entry';
         row.innerHTML = `
-            <td>
-                <input type="hidden" name="${prefix}Ids" value="${key}">
-                <input class="form-control" name="sinpeCustomers" list="sinpe-customers" aria-label="Cliente del SINPE">
+            <td data-label="Cliente">
+                <input type="hidden" name="sinpeIds" value="${key}">
+                <input class="form-control" name="sinpeCustomers" list="sinpe-customers" aria-label="Cliente del SINPE" required>
             </td>
-            <td><input class="form-control" name="${prefix}Titles" aria-label="Referencia del pago"></td>
-            <td>
-                <input class="form-control money-input" name="${prefix}Amounts" type="number"
+            <td data-label="Monto">
+                <input class="form-control money-input" name="sinpeAmounts" type="number" data-money
                        min="0.01" step="0.01" inputmode="decimal" aria-label="Monto del pago" required>
             </td>
-            <td class="text-center">
-                <input class="form-check-input" name="${prefix}Verified" value="${key}" type="checkbox" aria-label="Comprobar este pago">
+            <td class="sinpe-check" data-label="Comprobado">
+                <input class="form-check-input" name="sinpeVerified" value="${key}" type="checkbox" aria-label="Comprobar este pago">
             </td>
-            <td>
-                <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Sinpe">Guardar SINPE</button>
-                <button type="button" class="btn btn-sm btn-outline-danger remove-row">Quitar</button>
-                <p class="small mb-0 entry-status" role="status">Sin guardar</p>
+            <td class="cash-row-actions">
+                <div class="cash-entry-toolbar">
+                    <p class="entry-status" role="status">Sin guardar</p>
+                    <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Sinpe" aria-label="Guardar SINPE">Guardar</button>
+                    <button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar SINPE">Quitar</button>
+                </div>
             </td>`;
         return row;
     }
@@ -88,6 +85,7 @@
                 : '';
             alert.classList.toggle('text-warning-emphasis', balance > 0 || (!selected && amount > 0));
             alert.hidden = !message;
+            row.querySelector('[data-prize-offset]').hidden = balance <= 0 && amount === 0;
             if (alert.textContent !== message) alert.textContent = message;
         }
         for (const row of document.querySelectorAll('#prize-rows tr')) {
@@ -114,7 +112,7 @@
     const accountPicker = document.querySelector('#cash-decision-account');
     const normalize = name => name.trim().toLocaleLowerCase('es-CR').normalize('NFD').replace(/\p{Diacritic}/gu, '');
 
-    function choose(title, message, options = [], amount = 0) {
+    function choose(title, message, options = [], amount = 0, prize = false) {
         document.querySelector('#cash-decision-title').textContent = title;
         document.querySelector('#cash-decision-message').textContent = message;
         document.querySelector('#cash-decision-account-label').hidden = options.length < 2;
@@ -123,11 +121,13 @@
         const credit = dialog.querySelector('[value=credit]');
         const report = dialog.querySelector('[value=report]');
         const cancel = dialog.querySelector('[value=cancel]');
-        cancel.textContent = options.length ? 'Cancelar' : 'Entendido';
-        credit.hidden = report.hidden = options.length === 0;
+        cancel.textContent = 'Cancelar';
+        report.textContent = prize ? 'Solo pagar' : 'Registrar en Caja';
+        credit.textContent = prize ? 'Aplicar rebajo' : 'Aplicar a su cuenta';
+        credit.hidden = report.hidden = !prize && options.length === 0;
         const refresh = () => {
             const option = options.find(item => item.dataset.id === accountPicker.value);
-            credit.disabled = !option || toCents(option.dataset.balance) < amount;
+            credit.disabled = !prize && (!option || toCents(option.dataset.available) < amount);
         };
         accountPicker.onchange = refresh;
         refresh();
@@ -176,6 +176,7 @@
         const status = row.querySelector('.entry-status');
         const data = fields();
         if (kind === 'Sinpe') {
+            if (!row.querySelector('[name=sinpeCustomers]').reportValidity()) return;
             const id = row.querySelector('[name=sinpeIds]').value;
             const customer = row.querySelector('[name=sinpeCustomers]').value.trim();
             const amount = row.querySelector('[name=sinpeAmounts]');
@@ -183,11 +184,10 @@
             if (!amount.reportValidity()) return;
             if (/^\d+$/.test(id)) data.set('id', id);
             data.set('customer', customer);
-            data.set('reference', row.querySelector('[name=sinpeTitles]').value);
             data.set('amount', amount.value);
             data.set('verified', verified);
             const matches = [...document.querySelectorAll('#sinpe-customers option')]
-                .filter(option => customer && normalize(customer) === normalize(option.value));
+                .filter(option => customer && Number(option.dataset.balance) > 0 && normalize(customer) === normalize(option.value));
             if (matches.length) {
                 const guidance = matches.length === 1 ? ` Saldo pendiente: ${formatMoney(matches[0].dataset.balance)}.` : '';
                 const result = await choose('¿Este SINPE es un abono?',
@@ -197,12 +197,13 @@
                 if (result.choice === 'credit') data.set('creditClientId', result.id);
             }
         } else {
-            for (const input of row.querySelectorAll('input')) {
+            for (const input of row.querySelectorAll('input[name], select[name]')) {
                 if (!input.reportValidity()) return;
                 data.set(input.name, input.value);
             }
         }
-        await save(kind === 'Sinpe' ? cashForm.dataset.saveSinpe : cashForm.dataset.saveProvider, data, row, status, saved => {
+        const url = { Sinpe: cashForm.dataset.saveSinpe, Provider: cashForm.dataset.saveProvider, Prize: cashForm.dataset.savePrizes };
+        await save(url[kind], data, row, status, saved => {
             if (kind === 'Sinpe') {
                 row.querySelector('[name=sinpeIds]').value = saved.id;
                 row.querySelector('[name=sinpeVerified]').value = saved.id;
@@ -215,7 +216,11 @@
                     for (const input of row.querySelectorAll('input:not([type=checkbox])')) input.readOnly = true;
                     const option = [...document.querySelectorAll('#sinpe-customers option')]
                         .find(item => item.dataset.id === data.get('creditClientId'));
-                    if (option) option.dataset.balance = saved.accountBalance;
+                    if (option) {
+                        const delta = Number(option.dataset.balance) - saved.accountBalance;
+                        option.dataset.balance = saved.accountBalance;
+                        option.dataset.available = Math.max(0, Number(option.dataset.available) - delta);
+                    }
                     for (const client of document.querySelectorAll(`select[name=prizeClients] option[value="${data.get('creditClientId')}"]`)) {
                         const delta = Number(client.dataset.balance) - saved.accountBalance;
                         client.dataset.balance = saved.accountBalance;
@@ -223,62 +228,44 @@
                     }
                 }
             } else {
-                row.querySelector('[name=providerIds]').value = saved.id;
+                row.querySelector(kind === 'Prize' ? '[name=prizeId]' : '[name=providerIds]').value = saved.id;
             }
             row.classList.add('is-saved');
             status.textContent = saved.credited ? 'Guardado y abonado a Créditos' : 'Guardado';
         });
     }
 
-    document.querySelector('#save-card').addEventListener('click', () => {
-        const amount = document.querySelector('#cardTotal');
-        if (!amount.reportValidity()) return;
-        const data = fields();
-        data.set('cardTotal', amount.value);
-        data.set('verified', document.querySelector('#cardVerified').checked);
-        const status = document.querySelector('#card-status');
-        save(cashForm.dataset.saveCard, data, card, status, () => { status.textContent = 'Guardado'; });
-    });
-
-    const prizeStatus = document.querySelector('#prize-status');
-    document.querySelector('#save-prizes').addEventListener('click', () => {
-        const data = fields();
-        for (const input of prizes.querySelectorAll('input, select')) {
-            if (!input.reportValidity()) return;
-            data.append(input.name, input.value);
-        }
-        save(cashForm.dataset.savePrizes, data, prizes, prizeStatus, () => { prizeStatus.textContent = 'Premios guardados'; },
-            prizes.closest('[aria-labelledby="prizes-heading"]'));
-    });
-
     function markRow(row) {
-        if (prizes.contains(row)) {
-            track(prizes, true);
-            prizeStatus.textContent = 'Cambios sin guardar';
-        } else {
-            track(row, true);
-            row.classList.remove('is-saved');
-            row.querySelector('.entry-status').textContent = 'Cambios sin guardar';
-        }
+        track(row, true);
+        row.classList.remove('is-saved');
+        row.querySelector('.entry-status').textContent = 'Sin guardar';
     }
 
-    document.querySelector('.add-payment').addEventListener('click', () => {
-        const row = createPaymentRow('sinpe');
-        document.querySelector('#sinpe-rows').append(row);
-        markRow(row);
-        row.querySelector('[name=sinpeCustomers]').focus();
+    const selections = new WeakMap();
+    function filterDraws(row) {
+        const day = row.querySelector('[data-prize-day]').value;
+        const draws = row.querySelector('[name=prizeAwards]');
+        if (!selections.has(draws)) selections.set(draws, [...draws.options]);
+        const selected = draws.value;
+        const choices = selections.get(draws).filter(option => !option.value || option.dataset.day === day);
+        draws.replaceChildren(...choices);
+        draws.value = choices.some(option => option.value === selected) ? selected : '';
+        row.querySelector('.prize-day-empty').hidden = choices.length > 1;
+    }
+
+    function addEntry(kind, markUnsaved = true) {
+        const row = kind === 'sinpe' ? createPaymentRow()
+            : document.querySelector(`#${kind}-row-template`).content.firstElementChild.cloneNode(true);
+        document.querySelector(`#${kind}-rows`).append(row);
+        if (kind === 'prize') filterDraws(row);
+        if (markUnsaved) markRow(row);
+        row.querySelector('input:not([type=hidden]), select')?.focus();
         refresh();
-    });
-
-    for (const kind of ['provider', 'prize']) {
-        document.querySelector(`#add-${kind}`).addEventListener('click', () => {
-            const row = document.querySelector(`#${kind}-row-template`).content.firstElementChild.cloneNode(true);
-            document.querySelector(`#${kind}-rows`).append(row);
-            markRow(row);
-            row.querySelector('input:not([type=hidden]), select')?.focus();
-            refresh();
-        });
     }
+
+    document.querySelector('.add-payment').addEventListener('click', () => addEntry('sinpe'));
+    for (const kind of ['provider', 'prize'])
+        document.querySelector(`#add-${kind}`).addEventListener('click', () => addEntry(kind));
 
     cashForm.addEventListener('click', event => {
         const fund = event.target.closest('[data-add-fund]');
@@ -293,16 +280,10 @@
         } else if (button) {
             saveRow(row, button.dataset.kind);
         } else if (remove && row) {
-            if (prizes.contains(row)) {
-                row.remove();
-                track(prizes, true);
-                prizeStatus.textContent = 'Cambios sin guardar. Guarde los premios para aplicar los cambios.';
-                refresh();
-                return;
-            }
             const sinpe = row.querySelector('[name=sinpeIds]')?.value;
             const provider = row.querySelector('[name=providerIds]')?.value;
-            if (!provider && !/^\d+$/.test(sinpe ?? '')) {
+            const prize = row.querySelector('[name=prizeId]')?.value;
+            if (!provider && !prize && !/^\d+$/.test(sinpe ?? '')) {
                 row.remove();
                 track(row, false);
                 refresh();
@@ -311,6 +292,7 @@
             if (!window.confirm('¿Quitar este movimiento guardado del turno?')) return;
             const data = fields();
             if (provider) data.set('providerId', provider);
+            else if (prize) data.set('prizeId', prize);
             else data.set('sinpeId', sinpe);
             save(cashForm.dataset.delete, data, row, row.querySelector('.entry-status'), () => row.remove());
         }
@@ -319,25 +301,31 @@
     function changed(event) {
         const row = event.target.closest('tr');
         if (row) markRow(row);
-        else if (card.contains(event.target)) {
-            track(card, true);
-            document.querySelector('#card-status').textContent = 'Cambios sin guardar';
-        }
         refresh();
     }
-    cashForm.addEventListener('input', changed);
+    cashForm.addEventListener('input', event => {
+        if (!event.target.hasAttribute('data-prize-day')) changed(event);
+    });
     cashForm.addEventListener('change', event => {
+        const row = event.target.closest('tr');
+        if (event.target.hasAttribute('data-prize-day')) filterDraws(row);
+        if (event.target.name === 'prizeClients') {
+            const selected = event.target.selectedOptions[0];
+            const balance = Number(selected?.dataset.balance ?? 0);
+            const offset = row.querySelector('[name=prizeOffsets]');
+            offset.value = '0';
+            offset.dispatchEvent(new Event('input', { bubbles: true }));
+            if (balance > 0)
+                choose('Este cliente tiene deuda', `Saldo pendiente: ${formatMoney(balance)}. ¿Quiere aplicar parte del premio a la cuenta?`, [], 0, true)
+                    .then(result => { if (result.choice === 'credit') offset.focus(); });
+        }
         changed(event);
-        if (event.target.name !== 'prizeClients') return;
-        const selected = event.target.selectedOptions[0];
-        const balance = Number(selected?.dataset.balance ?? 0);
-        if (balance > 0)
-            choose('Este cliente tiene deuda', `Saldo pendiente: ${formatMoney(balance)}. Si corresponde, indique cuánto se rebaja del premio.`);
     });
     cashForm.addEventListener('submit', event => event.preventDefault());
 
     const tabs = [...document.querySelectorAll('[data-movement-tab]')];
     function show(section) {
+        document.querySelector('#movement-title').textContent = ['Registrar SINPE', 'Pagar proveedor', 'Pagar premio'][Number(section)];
         for (const panel of cashForm.querySelectorAll('[data-movement-panel]'))
             panel.hidden = panel.dataset.movementPanel !== section;
         for (const tab of tabs) {
@@ -347,5 +335,11 @@
     }
     for (const tab of tabs) tab.addEventListener('click', () => show(tab.dataset.movementTab));
     show(cashForm.dataset.section);
-    refresh();
+    for (const row of document.querySelectorAll('#prize-rows tr')) filterDraws(row);
+    const quick = cashForm.dataset.quickEntry;
+    if (['sinpe', 'provider', 'prize'].includes(quick) && !document.querySelector(`#add-${quick}:disabled`)) {
+        addEntry(quick, false);
+    } else {
+        refresh();
+    }
 })();

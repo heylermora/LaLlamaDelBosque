@@ -2,23 +2,24 @@
 @using LaLlamaDelBosque.Utils
 @using System.Globalization
 @{
-    ViewData["Title"] = "Movimientos del turno";
+
     var date = (string)ViewBag.ShiftDate;
     var shiftId = (int)ViewBag.ScheduleId;
     var cash = (CashRegisterClose)ViewBag.CashClose;
     var sinpes = Model.Where(payment => payment.PaymentMethod == NotePaymentMethod.SINPE).ToList();
-    var cards = Model.Where(payment => payment.PaymentMethod == NotePaymentMethod.Tarjeta).ToList();
-    var cardTotal = cards.Sum(payment => payment.Value);
     var prizes = cash.Prizes ?? new List<CashPrize>();
     var awardOptions = (List<LaLlamaDelBosque.Services.CashAwardOption>)ViewBag.AwardOptions;
     var active = (int)ViewBag.ActiveSection;
+    var reserved = (Dictionary<int, double>)ViewBag.SinpeReserved;
+    var titles = new[] { "Registrar SINPE", "Pagar proveedor", "Pagar premio" };
+    ViewData["Title"] = titles[active];
 }
 <div class="container operations-page py-3">
     <a class="cash-back-link" asp-controller="Schedule" asp-action="Turn" asp-route-shiftDate="@date" asp-fragment="day-shifts">
         <span class="material-icons" aria-hidden="true">arrow_back</span> Volver al turno
     </a>
     <header class="d-flex flex-wrap justify-content-between align-items-center gap-3 my-3">
-        <div><h1 class="display-6 mb-1">Movimientos del turno</h1><p class="text-muted mb-0">@ViewBag.PendingWorkerName · @date</p></div>
+        <div><h1 class="display-6 mb-1" id="movement-title">@titles[active]</h1><p class="text-muted mb-0">@ViewBag.PendingWorkerName · @date</p></div>
         @if(ViewBag.PendingExit is DateTime)
         {
             <a class="btn btn-outline-success" asp-action="Index" asp-route-shiftDate="@date" asp-route-scheduleId="@shiftId">Volver al cierre de caja</a>
@@ -26,99 +27,72 @@
     </header>
     <nav class="cash-steps movement-tabs mb-3" aria-label="Tipos de movimiento">
         <ol>
-            <li><button type="button" data-movement-tab="0" aria-controls="cash-payments"><span class="material-icons" aria-hidden="true">payments</span>Cobros</button></li>
-            <li><button type="button" data-movement-tab="1" aria-controls="cash-expenses"><span class="material-icons" aria-hidden="true">receipt_long</span>Salidas</button></li>
+            <li><button type="button" data-movement-tab="0" aria-controls="cash-payments"><span class="material-icons" aria-hidden="true">payments</span>SINPE</button></li>
+            <li><button type="button" data-movement-tab="1" aria-controls="cash-expenses"><span class="material-icons" aria-hidden="true">receipt_long</span>Proveedores</button></li>
+            <li><button type="button" data-movement-tab="2" aria-controls="cash-prizes"><span class="material-icons" aria-hidden="true">emoji_events</span>Premios</button></li>
         </ol>
     </nav>
-    <form method="post" asp-action="SaveCard" id="cash-form" data-section="@active"
+    <form method="post" asp-action="SaveSinpe" id="cash-form" data-section="@active" data-quick-entry="@ViewBag.QuickEntry"
           data-save-sinpe="@Url.Action("SaveSinpe")" data-save-provider="@Url.Action("SaveProvider")"
-          data-save-card="@Url.Action("SaveCard")" data-save-prizes="@Url.Action("SavePrizes")"
+          data-save-prizes="@Url.Action("SavePrizes")"
           data-delete="@Url.Action("DeleteMovement")">
         <input type="hidden" name="shiftDate" value="@date" />
         <input type="hidden" name="scheduleId" value="@shiftId" />
         <input type="hidden" name="revision" value="@ViewBag.Revision" />
         <p id="cash-unsaved" class="alert alert-warning py-2" role="status" hidden>Hay cambios sin guardar.</p>
         <section id="cash-payments" data-movement-panel="0" hidden="@(active != 0)" class="card card-body mb-4">
-            <h2 class="h5">Cobros del turno</h2>
             <section class="mb-4" aria-labelledby="sinpe-heading">
                 <datalist id="sinpe-customers">
                     @foreach(var account in (IEnumerable<PrizeCreditOption>)ViewBag.CreditAccounts)
                     {
-                        <option value="@account.Name" data-id="@account.Id" data-balance="@account.Balance.ToString(CultureInfo.InvariantCulture)">Cuenta #@account.Id</option>
+                        <option value="@account.Name" data-id="@account.Id" data-balance="@account.Balance.ToString(CultureInfo.InvariantCulture)"
+                                data-available="@Math.Max(0, account.Balance - reserved.GetValueOrDefault(account.Id)).ToString(CultureInfo.InvariantCulture)">Cuenta #@account.Id</option>
                     }
                 </datalist>
-                <h3 id="sinpe-heading" class="h6">SINPE <span class="badge text-bg-primary" id="sinpe-count">@sinpes.Count</span></h3>
-                @{
-                    var setup = (Key: "sinpe", Rows: sinpes);
-                }
-                        <div class="table-responsive"><table class="table align-middle operation-table cash-sinpe-table mb-2"><thead><tr><th>Cliente</th><th>Referencia</th><th class="money-column">Monto</th><th class="check-column">Comprobado</th><th class="action-column">Estado y acciones</th></tr></thead><tbody id="@setup.Key-rows">
-                        @for(var row = 0; row < setup.Rows.Count; row++)
-                        {
-                            var item = setup.Rows[row];
-                            var key = item.Id > 0 ? item.Id.ToString() : $"new-{setup.Key}-{row}";
-                            var label = setup.Key == "sinpe" ? "SINPE" : "Tarjeta";
-                            var amount = item.Value.ToString(CultureInfo.InvariantCulture);
-                            <tr id="@(item.Id > 0 ? $"sinpe-{item.Id}" : null)" class="cash-entry @(item.Id > 0 ? "is-saved" : "") @(item.CreditClientId.HasValue ? "is-credited" : "")">
-                                <td>
-                                    <input type="hidden" name="@(setup.Key)Ids" value="@key" />
-                                    <input class="form-control" name="sinpeCustomers" value="@item.CustomerName" list="sinpe-customers" aria-label="Cliente SINPE, fila @(row + 1)" readonly="@item.CreditClientId.HasValue" />
-                                </td>
-                                <td><input class="form-control" name="@(setup.Key)Titles" value="@item.Title" aria-label="Referencia @label, fila @(row + 1)" readonly="@item.CreditClientId.HasValue" />
-                                </td>
-                                <td><input class="form-control money-input" name="@(setup.Key)Amounts" value="@amount" aria-label="Monto @label, fila @(row + 1)" inputmode="decimal" min="0" type="number" step="0.01" required readonly="@item.CreditClientId.HasValue" /></td>
-                                <td class="text-center"><input class="form-check-input" name="@(setup.Key)Verified" value="@key" aria-label="Comprobar pago @label, fila @(row + 1)" type="checkbox" checked="@item.IsVerified" disabled="@item.CreditClientId.HasValue" /></td>
-                                <td class="cash-row-actions">
-                                    @if(!item.CreditClientId.HasValue)
-                                    { <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Sinpe">Guardar SINPE</button> }
-                                    @if(!item.CreditClientId.HasValue)
-                                    { <button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar pago @label, fila @(row + 1)">Quitar</button> }
-                                    <p class="small mb-0 entry-status" role="status">@(item.CreditClientId.HasValue ? "Abonado a Créditos" : item.Id > 0 ? "Guardado" : "Sin guardar")</p>
-                                </td>
-                            </tr>
-                        }
-                        </tbody><tfoot><tr><td colspan="2" class="fw-bold">Total</td><td class="fw-bold tab-total" id="@setup.Key-total">@setup.Rows.Sum(payment => payment.Value).ToCRC()</td><td colspan="2"></td></tr></tfoot></table></div>
-                        <button type="button" class="btn btn-outline-primary add-payment" data-prefix="@setup.Key"><span class="material-icons align-middle">add</span> Agregar SINPE</button>
-            </section>
-            <section class="border-top pt-3" id="card-record" aria-labelledby="card-heading">
-                <h3 id="card-heading" class="h6">Tarjeta</h3>
-                <div class="row align-items-end g-2">
-                    <div class="col-sm-6">
-                        <label class="form-label" for="cardTotal">Total del datáfono</label>
-                        <input class="form-control" type="number" min="0" step="0.01" inputmode="decimal" id="cardTotal" name="cardTotal"
-                               value="@cardTotal.ToString(CultureInfo.InvariantCulture)" required />
-                    </div>
-                    <div class="col-sm-6 form-check">
-                        <input class="form-check-input ms-0 me-2" type="checkbox" id="cardVerified" name="cardVerified" value="yes"
-                               checked="@(cards.Any() && cards.All(card => card.IsVerified))" />
-                        <label class="form-check-label" for="cardVerified">Total de tarjeta comprobado</label>
-                    </div>
+                <div class="cash-list-header">
+                    <h3 id="sinpe-heading" class="h6 mb-0">SINPE <span class="badge text-bg-primary" id="sinpe-count">@sinpes.Count</span></h3>
+                    <button type="button" class="btn btn-outline-primary btn-sm add-payment">Agregar SINPE</button>
                 </div>
-                @if(cards.Count > 1)
-                {
-                    <details class="mt-2">
-                        <summary>Ver transacciones de tarjeta registradas anteriormente</summary>
-                        <ul class="mb-0">
-                            @foreach(var card in cards) { <li>@card.Title · @card.Value.ToCRC()</li> }
-                        </ul>
-                    </details>
-                }
-                <div class="d-flex align-items-center flex-wrap gap-2 mt-3">
-                    <button type="button" id="save-card" class="btn btn-primary btn-sm">Guardar tarjeta</button>
-                    <span id="card-status" class="small" role="status">@(cards.Count == 0 ? "" : "Guardado")</span>
-                </div>
+                <table class="table cash-sinpe-table mb-2">
+                    <thead>
+                        <tr><th scope="col">Cliente</th><th scope="col" class="sinpe-amount">Monto</th>
+                            <th scope="col" class="sinpe-check">Comprobado</th><th scope="col" class="sinpe-actions">Registro</th></tr>
+                    </thead>
+                    <tbody id="sinpe-rows">
+                    @for(var row = 0; row < sinpes.Count; row++)
+                    {
+                        var item = sinpes[row];
+                        var linked = item.CreditClientId.HasValue;
+                        var key = item.Id.ToString();
+                        <tr id="sinpe-@key" class="cash-entry is-saved @(linked ? "is-credited" : "")">
+                            <td data-label="Cliente">
+                                <input type="hidden" name="sinpeIds" value="@key" />
+                                <input class="form-control" name="sinpeCustomers" value="@item.CustomerName" list="sinpe-customers" aria-label="Cliente SINPE, fila @(row + 1)" readonly="@linked" />
+                            </td>
+                            <td data-label="Monto"><input class="form-control money-input" name="sinpeAmounts" value="@item.Value.ToString(CultureInfo.InvariantCulture)" aria-label="Monto SINPE, fila @(row + 1)" inputmode="decimal" min="0" type="number" data-money step="0.01" required readonly="@linked" /></td>
+                            <td class="sinpe-check" data-label="Comprobado"><input class="form-check-input" name="sinpeVerified" value="@key" aria-label="Comprobar SINPE, fila @(row + 1)" type="checkbox" checked="@item.IsVerified" disabled="@linked" /></td>
+                            <td class="cash-row-actions">
+                                <div class="cash-entry-toolbar">
+                                    <p class="entry-status" role="status">@(linked ? "Abonado a Créditos" : "Guardado")</p>
+                                    @if(!linked)
+                                    {
+                                        <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Sinpe" aria-label="Guardar SINPE">Guardar</button>
+                                        <button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar SINPE, fila @(row + 1)">Quitar</button>
+                                    }
+                                </div>
+                            </td>
+                        </tr>
+                    }
+                    </tbody>
+                </table>
+                <div class="cash-list-total"><span>Total SINPE</span><strong id="sinpe-total">@sinpes.Sum(payment => payment.Value).ToCRC()</strong></div>
             </section>
         </section>
         <section id="cash-expenses" data-movement-panel="1" hidden="@(active != 1)" class="card card-body mb-4">
-            <div class="d-flex align-items-center gap-2 mb-3">
-                <h2 class="h5 mb-0">Salidas del turno</h2>
-                <details class="cash-help"><summary aria-label="Cómo repartir un pago"><span class="material-icons" aria-hidden="true">info_outline</span></summary>
-                    <p>Empiece por el fondo de proveedores. Añada otro fondo si parte del efectivo salió de allí.</p>
-                </details>
-            </div>
                 <section class="mb-4" aria-labelledby="providers-heading">
                     <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
                         <div><h3 id="providers-heading" class="h6 mb-1">Pagos a proveedores</h3>
-                            <p class="text-muted small mb-0">Ingrese el monto que salió de cada fondo y guarde el pago cuando ocurra.</p>
+
                         </div>
                         <button type="button" class="btn btn-sm btn-outline-primary" id="add-provider">Agregar pago a proveedor</button>
                     </div>
@@ -130,7 +104,9 @@
                     </table></div>
                     <template id="provider-row-template"><partial name="_ProviderPayment" model="new ProviderExpense()" /></template>
                 </section>
-                <section class="mt-4" aria-labelledby="prizes-heading">
+        </section>
+        <section id="cash-prizes" data-movement-panel="2" hidden="@(active != 2)" class="card card-body mb-4">
+                <section aria-labelledby="prizes-heading">
                     <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
                         <div><h3 id="prizes-heading" class="h6 mb-1">Premios pagados</h3>
                             <p class="text-muted small mb-0">Seleccione el resultado y registre el efectivo por fondo. El rebajo de deuda se indica aparte.</p>
@@ -148,10 +124,6 @@
                         </tbody>
                     </table></div>
                     <template id="prize-row-template"><partial name="_CashPrize" model="new CashPrize { AwardKey = string.Empty }" /></template>
-                    <div class="d-flex align-items-center flex-wrap gap-2 mt-3">
-                        <button type="button" id="save-prizes" class="btn btn-primary btn-sm">Guardar premios</button>
-                        <span id="prize-status" class="small" role="status">@(prizes.Count == 0 ? "" : "Guardados")</span>
-                    </div>
                 </section>
         </section>
     </form>
@@ -163,8 +135,8 @@
         </label>
         <div class="d-flex flex-wrap gap-2">
             <button type="button" class="btn btn-outline-secondary" value="cancel">Cancelar</button>
-            <button type="button" class="btn btn-outline-primary" value="report">Solo registrar en Caja</button>
-            <button type="button" class="btn btn-primary" value="credit">Registrar y abonar a la deuda</button>
+            <button type="button" class="btn btn-outline-primary" value="report">Registrar en Caja</button>
+            <button type="button" class="btn btn-primary" value="credit">Aplicar a su cuenta</button>
         </div>
     </dialog>
 

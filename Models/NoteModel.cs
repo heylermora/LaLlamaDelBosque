@@ -34,6 +34,7 @@ namespace LaLlamaDelBosque.Models
         public double FinalCash { get; set; }
         public double? CountedCash { get; set; }
         public double CashRemoved { get; set; }
+        public double? DailyLotterySales { get; set; }
         public double BankDeposit { get; set; }
         public double PrizePayments { get; set; }
         public double AccountsReceivable { get; set; }
@@ -64,6 +65,7 @@ namespace LaLlamaDelBosque.Models
 
     public class CashPrize
     {
+        public Guid? Id { get; set; }
         public string? AwardKey { get; set; }
         public string Name { get; set; } = "";
         public double CashPaid { get; set; }

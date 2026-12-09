@@ -6,21 +6,34 @@
     var accounts = ViewBag.CreditAccounts as List<PrizeCreditOption> ?? new();
     var selectedAccount = accounts.FirstOrDefault(account => account.Id == Model.ClientId);
     var balance = selectedAccount?.Balance;
+    var selectedDay = awards.FirstOrDefault(award => award.Key == Model.AwardKey)?.Date.Date
+        ?? DateTime.ParseExact((string)ViewBag.ShiftDate, "yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
+    var days = awards.Select(award => award.Date.Date).Append(selectedDay).Distinct().OrderByDescending(day => day);
 
 }
-<tr class="cash-entry">
+<tr class="cash-entry @(Model.Id.HasValue ? "is-saved" : "")">
     <td>
-        <label class="form-label w-100">Resultado de Premios
+        <input type="hidden" name="prizeId" value="@Model.Id" />
+        <label class="form-label w-100">Día del sorteo
+            <select class="form-select" data-prize-day data-native-select>
+                @foreach(var day in days)
+                {
+                    <option value="@day.ToString("yyyy-MM-dd")" selected="@(day == selectedDay)">@day.ToString("dd/MM/yyyy") @((string)ViewBag.ShiftDate == day.ToString("yyyy-MM-dd") ? "· Día del turno" : "")</option>
+                }
+            </select>
+        </label>
+        <label class="form-label w-100">Sorteo
         <select name="prizeAwards" class="form-select" aria-label="Resultado de Premios" required>
-            <option value="">Seleccione un resultado</option>
+            <option value="">Seleccione un sorteo</option>
             @foreach(var award in awards)
             {
                 var available = Math.Max(0, Math.Round(award.Total - other.GetValueOrDefault(award.Key), 2));
-                <option value="@award.Key" data-limit="@available.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                <option value="@award.Key" data-day="@award.Date.ToString("yyyy-MM-dd")" data-limit="@available.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                         data-total="@award.Total.ToString(System.Globalization.CultureInfo.InvariantCulture)"
-                        selected="@(Model.AwardKey == award.Key)">@award.Date.ToString("dd/MM/yyyy") · @award.Description · @award.Number</option>
+                        selected="@(Model.AwardKey == award.Key)">@award.Description · número @award.Number @(award.MatchCount > 0 ? $"· {award.MatchCount} {(award.MatchCount == 1 ? "premio" : "premios")}" : "") @(available == 0 ? "· Sin saldo" : "")</option>
             }
         </select></label>
+        <p class="small mb-1 prize-day-empty" hidden>No hay sorteos registrados para este día. Puede consultar otra fecha.</p>
         <p class="small mb-1 prize-available" role="status"></p>
         @if(!string.IsNullOrEmpty(Model.AwardKey))
         {
@@ -44,16 +57,25 @@
     </td>
     <td>
         <div class="cash-split">
-            <label class="cash-fund-field">Fondo de proveedores <input name="prizeFund" type="number" min="0" step="0.01" class="form-control" value="@Model.FromProviderFund.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
-            <label class="cash-fund-field" data-fund="external" hidden="@(Model.ExternalAmount == 0)">Otro fondo <input name="prizeExternal" type="number" min="0" step="0.01" class="form-control" value="@Model.ExternalAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
-            <label class="cash-fund-field" data-fund="cash" hidden="@(Model.FromMainCash == 0)">Caja principal <input name="prizeCash" type="number" min="0" step="0.01" class="form-control" value="@Model.FromMainCash.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
+            <label class="cash-fund-field">Fondo de proveedores <input name="prizeFund" type="number" data-money min="0" step="0.01" class="form-control" value="@Model.FromProviderFund.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
+            <label class="cash-fund-field" data-fund="external" hidden="@(Model.ExternalAmount == 0)">Otro fondo <input name="prizeExternal" type="number" data-money min="0" step="0.01" class="form-control" value="@Model.ExternalAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
+            <label class="cash-fund-field" data-fund="cash" hidden="@(Model.FromMainCash == 0)">Caja principal <input name="prizeCash" type="number" data-money min="0" step="0.01" class="form-control" value="@Model.FromMainCash.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
         </div>
-        <div class="d-flex flex-wrap gap-2 mt-2">
-            <button class="btn btn-sm btn-link p-0" type="button" data-add-fund="external" hidden="@(Model.ExternalAmount > 0)">Añadir otro fondo</button>
-            <button class="btn btn-sm btn-link p-0" type="button" data-add-fund="cash" hidden="@(Model.FromMainCash > 0)">Añadir caja principal</button>
-        </div>
+        <details class="cash-fund-options mt-2" open="@(Model.ExternalAmount > 0 || Model.FromMainCash > 0)" hidden="@(Model.ExternalAmount > 0 && Model.FromMainCash > 0)">
+            <summary>Dividir entre fondos</summary>
+            <div class="d-flex flex-wrap gap-2 mt-2">
+                <button class="btn btn-sm btn-link p-0" type="button" data-add-fund="external" hidden="@(Model.ExternalAmount > 0)">Añadir otro fondo</button>
+                <button class="btn btn-sm btn-link p-0" type="button" data-add-fund="cash" hidden="@(Model.FromMainCash > 0)">Añadir caja principal</button>
+            </div>
+        </details>
         <label class="form-label mt-2 w-100" data-external-reference hidden="@(Model.ExternalAmount == 0)">Referencia del otro fondo <input name="prizeReferences" class="form-control" value="@Model.ExternalReference" /></label>
-        <label class="form-label w-100">Rebajo a la deuda <input name="prizeOffsets" type="number" min="0" step="0.01" class="form-control" value="@Model.DebtOffset.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
+        <label class="form-label w-100" data-prize-offset hidden="@(balance.GetValueOrDefault() <= 0 && Model.DebtOffset == 0)">Rebajo a la deuda <input name="prizeOffsets" type="number" data-money min="0" step="0.01" class="form-control" value="@Model.DebtOffset.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
     </td>
-    <td><button type="button" class="btn btn-sm btn-outline-danger remove-row">Quitar premio</button></td>
+    <td class="cash-row-actions">
+        <div class="cash-entry-toolbar">
+            <p class="entry-status" role="status">@(Model.Id.HasValue ? "Guardado" : "Sin guardar")</p>
+            <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Prize" aria-label="Guardar pago de premio">Guardar</button>
+            <button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar pago de premio">Quitar</button>
+        </div>
+    </td>
 </tr>

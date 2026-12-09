@@ -26,4 +26,4 @@ public static class CashAwardLinks
     }
 }
 
-public record CashAwardOption(string Key, DateTime Date, string Description, string Number, double Total);
+public record CashAwardOption(string Key, DateTime Date, string Description, string Number, double Total, int MatchCount);
