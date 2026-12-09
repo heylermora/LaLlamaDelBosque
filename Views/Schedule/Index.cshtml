@@ -16,6 +16,7 @@
 <div class="d-flex flex-wrap gap-2 my-3">
     <a class="btn btn-primary" asp-action="Create">Crear horario</a>
     <a class="btn btn-outline-secondary" asp-action="Turn">Ver turnos del día</a>
+    <a class="btn btn-outline-secondary" asp-controller="Worker" asp-action="Index">Colaboradores</a>
     @if(Model.Any())
     {
         <a class="btn btn-outline-secondary" href="@shareUrl" target="_blank" rel="noopener">Compartir por WhatsApp</a>

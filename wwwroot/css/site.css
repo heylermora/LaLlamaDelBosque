@@ -785,3 +785,12 @@ span.material-icons.star {
     opacity: 0 !important;
     pointer-events: none;
 }
+
+.operations-page .cash-optional-table:not(:has(tbody tr)) {
+    display: none;
+}
+
+.operations-page section[id^="cash-"],
+#closing-history {
+    scroll-margin-top: 1rem;
+}

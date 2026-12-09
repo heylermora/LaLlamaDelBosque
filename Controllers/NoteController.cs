@@ -196,6 +196,7 @@ namespace LaLlamaDelBosque.Controllers
             {
                 Id = existing?.Id ?? (_cashRegister.CashClosings.Count == 0 ? 1 : _cashRegister.CashClosings.Max(close => close.Id) + 1),
                 ShiftDate = date,
+                BankDeposit = existing?.BankDeposit ?? 0,
                 ClosedAt = existing?.ClosedAt ?? _timeProvider.GetLocalNow().DateTime,
                 WorkerId = keepResponsible ? existing!.WorkerId : worker?.Id,
                 ClosedBy = keepResponsible || (worker is not null && existing?.WorkerId == worker.Id)
@@ -425,7 +426,6 @@ namespace LaLlamaDelBosque.Controllers
             close.CountedCash = Amount("countedCash");
             valid &= !string.IsNullOrWhiteSpace(form["countedCash"]);
             close.CashRemoved = Amount("cashRemoved");
-            close.BankDeposit = Amount("bankDeposit");
             valid &= ReadPrizes(form, close, credits, HistoricalPrizes(existing));
             close.ProviderInitialCash = Amount("providerInitialCash");
             close.ProviderFinalCash = Amount("providerFinalCash");

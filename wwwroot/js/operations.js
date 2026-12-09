@@ -48,7 +48,7 @@
         const finalCash = fieldCents('finalCash');
         const providerInitialCash = fieldCents('providerInitialCash');
         const providerFinalCash = fieldCents('providerFinalCash');
-        const expectedCash = initialCash + cashReceived - prizePayments - fieldCents('bankDeposit') - providerFrom('MainCash');
+        const expectedCash = initialCash + cashReceived - prizePayments - toCents(cashForm.dataset.historicalBankDeposit) - providerFrom('MainCash');
         const expectedProviderCash = providerInitialCash - providerFrom('ProviderFund');
 
         document.querySelector('#sinpe-total').textContent = formatMoney(sinpeTotal / 100);
@@ -70,7 +70,7 @@
         const rowsComplete = [...document.querySelectorAll('#cash-form input:not([type=hidden])')]
             .every(input => input.validity.valid);
         const status = document.querySelector('#close-status');
-        const message = pending ? `Pagos por comprobar: ${pending}`
+        const message = pending ? `Cobros por comprobar: ${pending}`
             : !rowsComplete ? 'Complete los campos requeridos'
             : !responsible ? 'Seleccione a la responsable'
             : !creditBalancesValid ? 'Revise los rebajos de deuda'

@@ -18,10 +18,17 @@
 }
 
 <div class="container py-3">
+    <nav class="nav nav-pills gap-2 mb-3" aria-label="Caja y turnos">
+        <a class="nav-link" asp-controller="Note" asp-action="Index" asp-route-shiftDate="@selectedDate">Caja</a>
+        <a class="nav-link active" asp-action="Turn" asp-route-shiftDate="@selectedDate" aria-current="page">Turnos e historial</a>
+    </nav>
     <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
         <div>
             <h1 class="display-6 mb-1">Turnos del día</h1>
-            <p class="text-muted mb-0">Consulte las entradas y salidas del día y finalice los turnos con su hora real de salida.</p>
+            <div class="d-flex flex-wrap gap-3 mt-2">
+                <a asp-action="Index">Administrar horarios</a>
+                <a href="#closing-history">Ir al historial de cierres</a>
+            </div>
         </div>
         <form asp-controller="Schedule" asp-action="Turn" method="get" class="card border-0 shadow-sm">
             <div class="card-body p-2 d-flex gap-2 align-items-center">
@@ -103,7 +110,7 @@
 
     </section>
 
-    <section class="card border-0 shadow-sm mt-4">
+    <section id="closing-history" class="card border-0 shadow-sm mt-4">
         <div class="card-body p-4">
             <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
                 <div>
