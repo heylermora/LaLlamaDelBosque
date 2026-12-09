@@ -1,6 +1,7 @@
 @model CashPrize
 @using LaLlamaDelBosque.Utils
 @{
+    var other = ViewBag.OtherPrizePayments as Dictionary<string, double> ?? new();
     var awards = ViewBag.AwardOptions as List<LaLlamaDelBosque.Services.CashAwardOption> ?? new();
     var accounts = ViewBag.CreditAccounts as List<PrizeCreditOption> ?? new();
     var selectedAccount = accounts.FirstOrDefault(account => account.Id == Model.ClientId);
@@ -10,21 +11,27 @@
         ? historical.FindIndex(prize => prize.ClientId == Model.ClientId && prize.Name == Model.Name && prize.AwardKey == Model.AwardKey)
         : -1;
 }
-<tr>
+<tr class="cash-entry">
     <td>
+        <label class="form-label w-100">Resultado de Premios
         <select name="prizeAwards" class="form-select" aria-label="Resultado de Premios" required="@(Model.AwardKey is not null)">
             <option value="">@(Model.AwardKey is null ? "Pago anterior sin vínculo" : "Seleccione un resultado")</option>
             @foreach(var award in awards)
             {
-                <option value="@award.Key" selected="@(Model.AwardKey == award.Key)">@award.Date.ToString("dd/MM/yyyy") · @award.Description · @award.Number</option>
+                var available = Math.Max(0, Math.Round(award.Total - other.GetValueOrDefault(award.Key), 2));
+                <option value="@award.Key" data-limit="@available.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                        data-total="@award.Total.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                        selected="@(Model.AwardKey == award.Key)">@award.Date.ToString("dd/MM/yyyy") · @award.Description · @award.Number</option>
             }
-        </select>
+        </select></label>
+        <p class="small mb-1 prize-available" role="status"></p>
         @if(!string.IsNullOrEmpty(Model.AwardKey))
         {
             <a class="small" asp-controller="Award" asp-action="Index" asp-route-awardId="@Model.AwardKey.Split(':')[0]">Ver resultado en Premios</a>
         }
     </td>
     <td>
+        <label class="form-label w-100">Cliente (opcional)
         <select name="prizeClients" class="form-select" aria-label="Cliente del premio, opcional">
             <option value="">Sin cliente identificado</option>
             @if(historicalIndex >= 0)
@@ -37,12 +44,19 @@
                         data-balance="@account.Balance.ToString(System.Globalization.CultureInfo.InvariantCulture)"
                         data-available="@account.AvailableForClose.ToString(System.Globalization.CultureInfo.InvariantCulture)">@account.Name · #@account.Id</option>
             }
-        </select>
+        </select></label>
         <span class="form-text prize-debt @(balance > 0 ? "text-warning-emphasis" : "")" role="status" hidden="@(!balance.HasValue)">
             @(balance > 0 ? $"Saldo pendiente: {balance.Value.ToCRC()}" : "Sin deuda pendiente")
         </span>
     </td>
-    <td><input name="prizeCash" type="number" min="0" step="0.01" class="form-control" value="@Model.CashPaid.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-label="Efectivo entregado por el premio" required /></td>
-    <td><input name="prizeOffsets" type="number" min="0" step="0.01" class="form-control" value="@Model.DebtOffset.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-label="Monto del premio para rebajar de la deuda" /></td>
-    <td><button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar premio"><span aria-hidden="true" class="material-icons">delete</span></button></td>
+    <td>
+        <div class="cash-split">
+            <label>Fondo de proveedores <input name="prizeFund" type="number" min="0" step="0.01" class="form-control" value="@Model.FromProviderFund.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
+            <label>Otro fondo <input name="prizeExternal" type="number" min="0" step="0.01" class="form-control" value="@Model.ExternalAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
+            <label>Caja principal <input name="prizeCash" type="number" min="0" step="0.01" class="form-control" value="@Model.FromMainCash.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
+        </div>
+        <label class="form-label mt-2 w-100">Referencia del otro fondo <input name="prizeReferences" class="form-control" value="@Model.ExternalReference" /></label>
+        <label class="form-label w-100">Rebajo a la deuda <input name="prizeOffsets" type="number" min="0" step="0.01" class="form-control" value="@Model.DebtOffset.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
+    </td>
+    <td><button type="button" class="btn btn-sm btn-outline-danger remove-row">Quitar premio</button></td>
 </tr>

@@ -1,52 +1,45 @@
-@model LaLlamaDelBosque.Models.Schedule
-
+@model Schedule
+@using System.Globalization
 @{
-    ViewData["Title"] = "Crear horario";
-    var workers = ViewData["Names"] as IList<Worker> ?? Array.Empty<Worker>();
+    ViewData["Title"] = Model.Id > 0 ? "Editar horario" : "Nuevo horario";
+    var workers = (IReadOnlyList<Worker>)ViewBag.Workers;
+    var date = Model.CreatedDate.ToString("yyyy-MM-dd");
 }
-
 <div class="container py-3">
-    <h1 class="display-6 mb-3">Crear horario</h1>
+    <a asp-action="Turn" asp-route-shiftDate="@date">Volver al calendario</a>
+    <h1 class="display-6 my-3">@ViewData["Title"]</h1>
     @if(workers.Count == 0)
     {
-        <p class="alert alert-info">No hay personas disponibles para asignar un horario.</p>
-        <p>Active o agregue una persona en Colaboradores, en el menú principal.</p>
+        <p class="alert alert-info">Active o agregue una persona en Colaboradores, en el menú principal.</p>
     }
     else
     {
-        <form asp-action="Create" method="post" class="card border-0 shadow-sm p-4">
-            <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+        <form asp-action="Create" method="post" class="card card-body">
+            @if(Model.Id > 0) { <input type="hidden" name="id" value="@Model.Id" /> }
+            <div asp-validation-summary="All" class="text-danger" role="alert"></div>
             <div class="row g-3">
                 <div class="col-md-4">
-                    <label asp-for="WorkerId" class="form-label">Persona</label>
+                    <label for="shiftDate" class="form-label">Fecha</label>
+                    <input id="shiftDate" name="shiftDate" class="form-control" type="date" value="@date" readonly />
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="WorkerId" class="form-label">Colaborador</label>
                     <select asp-for="WorkerId" class="form-select" required>
                         <option value="">Seleccione una persona</option>
-                        @foreach(var worker in workers)
-                        {
-                            <option value="@worker.Id">@worker.Name</option>
-                        }
+                        @foreach(var worker in workers) { <option value="@worker.Id">@worker.Name</option> }
                     </select>
-                    <span asp-validation-for="Name" class="text-danger"></span>
                 </div>
-                <div class="col-md-4">
-                    <label asp-for="CreatedDate" class="form-label">Entrada programada</label>
-                    <input asp-for="CreatedDate" type="datetime-local" asp-format="{0:yyyy-MM-ddTHH:mm}" class="form-control" required />
-                    <span asp-validation-for="CreatedDate" class="text-danger"></span>
+                <div class="col-md-2">
+                    <label for="startTime" class="form-label">Entrada</label>
+                    <input id="startTime" name="startTime" type="time" class="form-control" value="@Model.CreatedDate.ToString("HH:mm")" required />
                 </div>
-                <div class="col-md-4">
-                    <label asp-for="FinishDate" class="form-label">Salida programada</label>
-                    <input asp-for="FinishDate" type="datetime-local" asp-format="{0:yyyy-MM-ddTHH:mm}" class="form-control" required />
-                    <span asp-validation-for="FinishDate" class="text-danger"></span>
+                <div class="col-md-2">
+                    <label for="endTime" class="form-label">Salida</label>
+                    <input id="endTime" name="endTime" type="time" class="form-control" value="@Model.FinishDate.ToString("HH:mm")" required />
                 </div>
             </div>
-            <div class="d-flex gap-2 mt-4">
-                <button class="btn btn-primary" type="submit">Crear horario</button>
-                <a asp-action="Index" class="btn btn-outline-secondary">Volver a horarios</a>
-            </div>
+            <p class="form-text">Si la hora de salida es anterior a la de entrada, la salida corresponde al día siguiente.</p>
+            <div><button class="btn btn-primary" type="submit">Guardar horario</button></div>
         </form>
     }
 </div>
-
-@section Scripts {
-    <partial name="_ValidationScriptsPartial" />
-}

@@ -794,3 +794,29 @@ span.material-icons.star {
 #closing-history {
     scroll-margin-top: 1rem;
 }
+
+.shift-calendar { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.shift-calendar .calendar-day { gap: .25rem; min-width: 0; }
+.shift-day-number { display: flex; justify-content: space-between; font-weight: 600; text-decoration: none; }
+.shift-calendar-event { display: block; padding: .15rem .3rem; border-radius: .25rem; color: #164c37; background: #e4f3eb; overflow-wrap: anywhere; font-size: .8rem; }
+.shift-calendar-event.is-closed { background: #e8edf1; color: #354251; }
+@media (max-width: 480px) {
+    .shift-calendar .calendar-day { padding: .25rem; }
+    .shift-calendar-event { padding: .12rem; font-size: .7rem; }
+    .shift-calendar-event time { display: block; }
+}
+
+.cash-split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.cash-split label { font-size: .82rem; }
+.cash-entries td:first-child { min-width: 12rem; }
+.cash-dialog:not([open]) { display: none; }
+.cash-dialog { max-width: min(32rem, calc(100vw - 2rem)); }
+.cash-dialog::backdrop { background: rgb(0 0 0 / 48%); }
+.entry-status { color: #765011; }
+.is-saved .entry-status { color: #176142; }
+@media (max-width: 767px) {
+    .cash-entries, .cash-entries tbody, .cash-entries tr, .cash-entries td { display: block; width: 100%; }
+    .cash-entries tr { border: 1px solid #dce4df; border-radius: .5rem; margin-bottom: .75rem; padding: .45rem; }
+    .cash-entries td { min-width: 0; border: 0; }
+    .cash-split { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); }
+}

@@ -1,14 +1,28 @@
 @model ProviderExpense
-<tr>
-    <td><input name="providerNames" class="form-control" value="@Model.Name" aria-label="Nombre del proveedor" required /></td>
-    <td><input name="providerAmounts" class="form-control provider-amount" value="@(Model.Amount > 0 ? Model.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture) : "")" aria-label="Monto del proveedor" type="number" min="0.01" step="0.01" required /></td>
+@using System.Globalization
+@{
+    var quick = ViewBag.SelectedCloseId is null;
+}
+<tr class="cash-entry @(Model.Id.HasValue ? "is-saved" : "")">
     <td>
-        <select name="providerSources" class="form-select" aria-label="Origen del efectivo">
-            <option value="ProviderFund" selected="@(Model.Source == ProviderSource.ProviderFund)">Fondo de proveedores</option>
-            <option value="External" selected="@(Model.Source == ProviderSource.External)">Fondo externo</option>
-            <option value="MainCash" selected="@(Model.Source == ProviderSource.MainCash)">Caja principal</option>
-        </select>
+        <input type="hidden" name="providerIds" value="@Model.Id" />
+        <label class="form-label w-100">Proveedor
+            <input name="providerNames" class="form-control" value="@Model.Name" required />
+        </label>
     </td>
-    <td><input name="providerReferences" class="form-control" value="@Model.Reference" aria-label="Origen o referencia del fondo externo" placeholder="Ej. monedas de otro fondo" /></td>
-    <td><button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar proveedor"><span aria-hidden="true" class="material-icons">delete</span></button></td>
+    <td>
+        <div class="cash-split">
+            <label>Fondo de proveedores <input name="providerFund" type="number" min="0" step="0.01" class="form-control" value="@Model.FromProviderFund.ToString(CultureInfo.InvariantCulture)" /></label>
+            <label>Otro fondo <input name="providerExternal" type="number" min="0" step="0.01" class="form-control" value="@Model.FromExternal.ToString(CultureInfo.InvariantCulture)" /></label>
+            <label>Caja principal <input name="providerCash" type="number" min="0" step="0.01" class="form-control" value="@Model.FromMainCash.ToString(CultureInfo.InvariantCulture)" /></label>
+        </div>
+        <label class="form-label mt-2 w-100">Referencia del otro fondo
+            <input name="providerReferences" class="form-control" value="@Model.Reference" placeholder="Ej. monedas del fondo auxiliar" />
+        </label>
+    </td>
+    <td>
+        @if(quick) { <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Provider">Guardar pago</button> }
+        <button type="button" class="btn btn-sm btn-outline-danger remove-row">Quitar pago</button>
+        <p class="small mb-0 mt-2 entry-status" role="status">@(Model.Id.HasValue ? "Guardado" : "Sin guardar")</p>
+    </td>
 </tr>

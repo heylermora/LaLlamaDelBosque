@@ -33,10 +33,17 @@
                         }₡ @cumulative
                     </td>
                     <td style="text-align:center">
-                        @if(line.CashCloseId.HasValue)
+                        @if(line.IsCashLinked)
                         {
-                            <a asp-controller="Note" asp-action="Index" asp-route-closeId="@line.CashCloseId"
-                               asp-route-shiftDate="@line.CreatedDate.ToString("yyyy-MM-dd")">Ver en Caja</a>
+                            @if(line.CashNoteId.HasValue)
+                            {
+                                <a asp-controller="Note" asp-action="Sinpe" asp-route-id="@line.CashNoteId">Ver SINPE en Caja</a>
+                            }
+                            else
+                            {
+                                <a asp-controller="Note" asp-action="Index" asp-route-closeId="@line.CashCloseId"
+                                   asp-route-shiftDate="@line.CreatedDate.ToString("yyyy-MM-dd")">Ver en Caja</a>
+                            }
                         }
                         else
                         {
@@ -53,7 +60,7 @@
                         }
                     </td>
                 </tr>
-                @if(!line.CashCloseId.HasValue)
+                @if(!line.IsCashLinked)
                 {
                     <tr id="removePartial-@Model.Client.Id-@line.Id">
                         <td colspan="7">
@@ -94,7 +101,7 @@
                     <button type="button" class="btn" onclick="showPartial('feePartial-@Model.Client.Id')">
                         <span class="material-icons icon icon-primary">post_add</span>
                     </button>
-                    @if(!Model.CreditLines.Any(line => line.CashCloseId.HasValue))
+                    @if(!Model.CreditLines.Any(line => line.IsCashLinked))
                     {
                         <button type="button" class="btn" onclick="showPartial('clearPartial-@Model.Client.Id')" aria-label="Limpiar movimientos">
                             <span class="material-icons icon icon-danger">cancel</span>

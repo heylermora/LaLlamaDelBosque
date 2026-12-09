@@ -147,7 +147,7 @@ namespace LaLlamaDelBosque.Controllers
             try
             {
                 var credit = _credits.Credits.First(x => x.Client.Id == int.Parse(id));
-                if(credit.CreditLines.Any(line => line.CashCloseId.HasValue))
+                if(credit.CreditLines.Any(line => line.IsCashLinked))
                     return Conflict("Esta cuenta contiene rebajos de premios vinculados a un cierre de caja.");
                 _credits.Credits.Remove(credit);
                 SetCredits(_credits);
@@ -247,7 +247,7 @@ namespace LaLlamaDelBosque.Controllers
                 var credit = _credits.Credits.First(x => x.Client.Id == clientId);
                 var line = credit.CreditLines.First(l => l.Id == int.Parse(collection["CreditLine.Id"]));
 
-                if(line.CashCloseId.HasValue)
+                if(line.IsCashLinked)
                     return Conflict("Edite este rebajo desde el cierre de caja.");
 
                 var previousTotal = credit.CreditSummary.Total;
@@ -283,7 +283,7 @@ namespace LaLlamaDelBosque.Controllers
             {
                 var credit = _credits.Credits.First(c => c.Client.Id == int.Parse(clientId));
                 var line = credit.CreditLines.First(l => l.Id == int.Parse(lineId));
-                if(line.CashCloseId.HasValue)
+                if(line.IsCashLinked)
                     return Conflict("Edite este rebajo desde el cierre de caja.");
                 credit.CreditSummary.Total -= line.Amount;
                 credit.CreditLines.Remove(line);
@@ -304,7 +304,7 @@ namespace LaLlamaDelBosque.Controllers
             try
             {
                 var credit = _credits.Credits.First(c => c.Client.Id == int.Parse(Id ?? "0"));
-                if(credit.CreditLines.Any(line => line.CashCloseId.HasValue))
+                if(credit.CreditLines.Any(line => line.IsCashLinked))
                     return Conflict("Esta cuenta contiene rebajos de premios vinculados a un cierre de caja.");
                 credit.CreditSummary.Total = 0;
                 credit.CreditLines.Clear();
