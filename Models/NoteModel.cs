@@ -10,6 +10,8 @@ namespace LaLlamaDelBosque.Models
     public class CashRegisterModel
     {
         public int DataVersion { get; set; }
+        public List<Note>? Notes { get; set; }
+        public CreditModel? Credits { get; set; }
         public List<CashRegisterClose> CashClosings { get; set; } = new List<CashRegisterClose>();
     }
 
@@ -18,29 +20,56 @@ namespace LaLlamaDelBosque.Models
         public int Id { get; set; }
         public DateTime ShiftDate { get; set; } = DateTime.Today;
         public DateTime ClosedAt { get; set; }
+        public int? WorkerId { get; set; }
         public string ClosedBy { get; set; } = "";
 
         public double InitialCash { get; set; }
         public double CashReceived { get; set; }
         public double FinalCash { get; set; }
+        public double? CountedCash { get; set; }
+        public double CashRemoved { get; set; }
         public double BankDeposit { get; set; }
         public double PrizePayments { get; set; }
         public double AccountsReceivable { get; set; }
         public double ProviderInitialCash { get; set; }
         public double ProviderFinalCash { get; set; }
+        public List<CashPrize>? Prizes { get; set; }
         public List<ProviderExpense> Providers { get; set; } = new List<ProviderExpense>();
 
         public double ProviderTotal => Math.Round(Providers.Sum(p => p.Amount), 2);
-        public double ExpectedCash => Math.Round(InitialCash + CashReceived - PrizePayments, 2);
-        public double Difference => Math.Round(FinalCash - ExpectedCash, 2);
-        public double ExpectedProviderCash => Math.Round(ProviderInitialCash - ProviderTotal, 2);
+        public double ProviderPaidFromCash => Math.Round(Providers.Where(p => p.Source == ProviderSource.MainCash).Sum(p => p.Amount), 2);
+        public double ProviderPaidExternally => Math.Round(Providers.Where(p => p.Source == ProviderSource.External).Sum(p => p.Amount), 2);
+        public double ExpectedCash => Math.Round(InitialCash + CashReceived - PrizePayments - BankDeposit - ProviderPaidFromCash, 2);
+        public double Difference => Math.Round((CountedCash ?? FinalCash) - ExpectedCash, 2);
+        public double AllocationDifference => Math.Round((CountedCash ?? FinalCash) - FinalCash - CashRemoved, 2);
+        public double ExpectedProviderCash => Math.Round(ProviderInitialCash - Providers.Where(p => p.Source == ProviderSource.ProviderFund).Sum(p => p.Amount), 2);
         public double ProviderDifference => Math.Round(ProviderFinalCash - ExpectedProviderCash, 2);
-        public bool IsBalanced => Math.Abs(Difference) < 0.01 && Math.Abs(ProviderDifference) < 0.01;
+        public bool IsBalanced => Math.Abs(Difference) < 0.01 && Math.Abs(ProviderDifference) < 0.01 && Math.Abs(AllocationDifference) < 0.01;
+    }
+
+    public enum ProviderSource
+    {
+        ProviderFund,
+        MainCash,
+        External
+    }
+
+    public record PrizeCreditOption(int Id, string Name, double Balance, double AvailableForClose);
+
+    public class CashPrize
+    {
+        public string? AwardKey { get; set; }
+        public string Name { get; set; } = "";
+        public double CashPaid { get; set; }
+        public int? ClientId { get; set; }
+        public double DebtOffset { get; set; }
     }
 
     public class ProviderExpense
     {
         public string Name { get; set; } = "";
+        public ProviderSource Source { get; set; }
+        public string Reference { get; set; } = "";
         public double Amount { get; set; }
     }
 

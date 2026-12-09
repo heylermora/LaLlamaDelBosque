@@ -1,96 +1,86 @@
-﻿using LaLlamaDelBosque.Models;
-using LaLlamaDelBosque.Interfaces;
+﻿using LaLlamaDelBosque.Services;
+using LaLlamaDelBosque.Models;
 using LaLlamaDelBosque.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
+using System.Globalization;
+using System.Security.Cryptography;
+using System.Text.Json;
 
 namespace LaLlamaDelBosque.Controllers
 {
-    [Authorize]
+    [Authorize, CashCreditTransaction]
     public class NoteController: Controller
     {
-        private readonly NoteModel _notes;
-        private readonly CashRegisterModel _cashRegister;
-        private readonly IJsonRepository _repository;
+        private CashRegisterModel _cashRegister = null!;
+        private List<Note> Notes => _cashRegister.Notes!;
         private readonly TimeProvider _timeProvider;
 
-        public NoteController(IJsonRepository repository, TimeProvider timeProvider)
+        public NoteController(TimeProvider timeProvider)
         {
-            _repository = repository;
             _timeProvider = timeProvider;
-            _notes = GetNotes();
-            _cashRegister = GetCashRegister();
-            MigrateLegacyPaymentAssignments();
+        }
+
+        public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+        {
+            _cashRegister = JsonFile.ReadOrDefault("CashRegister", new CashRegisterModel());
+            _cashRegister.Notes ??= JsonFile.ReadOrDefault("Notes", new NoteModel()).Notes;
+            foreach(var note in Notes.Where(note => note.ShiftDate == default))
+                note.ShiftDate = _timeProvider.GetLocalNow().Date;
+
+            if(_cashRegister.DataVersion < 1)
+            {
+                foreach(var day in _cashRegister.CashClosings.GroupBy(close => close.ShiftDate.Date))
+                {
+                    if(day.Count() != 1)
+                        continue;
+                    foreach(var note in PaymentsFor(day.Key, null))
+                        note.CashCloseId = day.Single().Id;
+                }
+            }
+
+            await next();
         }
 
         public IActionResult Index(string? searchText, DateTime? shiftDate, NotePaymentMethod? paymentMethod, int? closeId)
         {
             var selectedDate = shiftDate?.Date ?? _timeProvider.GetLocalNow().Date;
-            var dayNotes = _notes.Notes
-                .Where(note => note.ShiftDate.Date == selectedDate && note.CashCloseId == closeId)
-                .ToList();
-            var notes = dayNotes.AsEnumerable();
+            if(!ModelState.IsValid)
+                return BadRequest("La fecha, el cierre o el filtro no es válido.");
 
-            if(!string.IsNullOrWhiteSpace(searchText))
-                notes = notes.Where(n => n.Title.Contains(searchText, StringComparison.OrdinalIgnoreCase));
+            var selectedClose = FindClose(selectedDate, closeId);
+            if(closeId.HasValue && selectedClose is null)
+                return NotFound();
 
-            if(paymentMethod.HasValue)
-                notes = notes.Where(n => n.PaymentMethod == paymentMethod.Value);
-
-            var filteredNotes = notes
-                .OrderBy(n => n.PaymentMethod)
-                .ThenBy(n => n.Title)
-                .ToList();
-
-            ViewBag.SearchText = searchText;
-            ViewBag.ShiftDate = selectedDate.ToString("yyyy-MM-dd");
-            ViewBag.PaymentMethod = paymentMethod;
-            // The close summary must always represent the complete shift, even when the
-            // user is temporarily filtering the table.
-            ViewBag.SinpeTotal = dayNotes.Where(n => n.PaymentMethod == NotePaymentMethod.SINPE).Sum(n => n.Value);
-            ViewBag.CardTotal = dayNotes.Where(n => n.PaymentMethod == NotePaymentMethod.Tarjeta).Sum(n => n.Value);
-            ViewBag.GrandTotal = dayNotes.Sum(n => n.Value);
-            ViewBag.PendingVerificationCount = dayNotes.Count(n => !n.IsVerified);
-            ViewBag.AllPaymentsVerified = dayNotes.All(n => n.IsVerified);
-            var dailyClosings = _cashRegister.CashClosings
-                .Where(close => close.ShiftDate.Date == selectedDate)
-                .OrderBy(close => close.ClosedAt == default ? close.ShiftDate : close.ClosedAt)
-                .ToList();
-            var selectedClose = closeId.HasValue
-                ? dailyClosings.FirstOrDefault(close => close.Id == closeId.Value)
-                : null;
-
-            ViewBag.CashClose = selectedClose ?? new CashRegisterClose { ShiftDate = selectedDate };
-            ViewBag.DailyClosings = dailyClosings;
-            ViewBag.SelectedCloseId = selectedClose?.Id;
-            ViewBag.Collaborators = Constants.CurrentCollaborators;
-            return View(filteredNotes);
+            ViewData["SearchText"] = searchText;
+            ViewData["PaymentMethod"] = paymentMethod;
+            return ShowCash(selectedDate, selectedClose, PaymentsFor(selectedDate, closeId)
+                .OrderBy(note => note.PaymentMethod).ThenBy(note => note.Id).ToList());
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
         public IActionResult SavePayments(IFormCollection collection)
         {
-            if(!DateTime.TryParse(collection["shiftDate"], out var shiftDate))
-                return BadRequest("La fecha del turno no es válida.");
-            _ = int.TryParse(collection["closeId"], out var closeId);
-            int? paymentCloseId = closeId > 0 ? closeId : null;
-            if(paymentCloseId.HasValue && !_cashRegister.CashClosings.Any(close => close.Id == paymentCloseId && close.ShiftDate.Date == shiftDate.Date))
-                return NotFound();
+            if(!TryGetContext(collection, out var date, out var closeId))
+                return BadRequest("La fecha o el cierre no es válido.");
+            if(closeId.HasValue)
+                return BadRequest("Para editar movimientos de un cierre, use Actualizar cierre.");
+            if(collection["revision"] != Revision(date, null))
+                return StaleCash();
 
-            var submitted = new List<Note>();
-            submitted.AddRange(BuildPayments(collection, "sinpe", NotePaymentMethod.SINPE, shiftDate.Date, paymentCloseId));
-            submitted.AddRange(BuildPayments(collection, "card", NotePaymentMethod.Tarjeta, shiftDate.Date, paymentCloseId));
+            var saved = PaymentsFor(date, null);
+            var submitted = ReadPayments(collection, date, null, saved, out var valid);
+            var draft = new CashRegisterClose { ShiftDate = date, ClosedBy = collection["closedBy"].ToString() };
+            ReadCashAmounts(collection, draft);
+            if(!valid)
+                return ShowCash(date, null, submitted, "Revise las referencias y los montos de los movimientos. Use importes mayores que cero con hasta dos decimales.", draft, collection);
 
-            var nextId = _notes.Notes.Any() ? _notes.Notes.Max(note => note.Id) + 1 : 1;
-            foreach(var note in submitted.Where(note => note.Id <= 0))
-                note.Id = nextId++;
-
-            _notes.Notes.RemoveAll(note => note.ShiftDate.Date == shiftDate.Date && note.CashCloseId == paymentCloseId);
-            _notes.Notes.AddRange(submitted);
-            SetNotes(_notes);
-            TempData["SuccessMessage"] = "Movimientos guardados correctamente.";
-            return RedirectToAction(nameof(Index), new { shiftDate = shiftDate.ToString("yyyy-MM-dd"), closeId = paymentCloseId });
+            ReplacePayments(saved, submitted);
+            SaveCash();
+            TempData["SuccessMessage"] = "Movimientos guardados. Los datos de arqueo se guardan al cerrar la caja.";
+            return ShowCash(date, null, submitted, draft: draft, submittedForm: collection);
         }
 
         [HttpGet]
@@ -106,9 +96,10 @@ namespace LaLlamaDelBosque.Controllers
             if(!ModelState.IsValid)
                 return View(model);
 
-            model.Id = _notes.Notes.Any() ? _notes.Notes.Max(n => n.Id) + 1 : 1;
-            _notes.Notes.Add(model);
-            SetNotes(_notes);
+            model.CashCloseId = null;
+            model.Id = Notes.Any() ? Notes.Max(n => n.Id) + 1 : 1;
+            Notes.Add(model);
+            SaveCash();
             TempData["SuccessMessage"] = "Nota creada correctamente.";
             return RedirectToAction(nameof(Index), new { shiftDate = model.ShiftDate.ToString("yyyy-MM-dd") });
         }
@@ -116,10 +107,12 @@ namespace LaLlamaDelBosque.Controllers
         [HttpGet]
         public IActionResult Edit(int id)
         {
-            var note = _notes.Notes.FirstOrDefault(n => n.Id == id);
+            var note = Notes.FirstOrDefault(n => n.Id == id);
             if(note is null)
                 return NotFound();
 
+            if(note.CashCloseId.HasValue)
+                return RedirectToAction(nameof(Index), new { shiftDate = note.ShiftDate.ToString("yyyy-MM-dd"), closeId = note.CashCloseId });
             return View(note);
         }
 
@@ -130,16 +123,19 @@ namespace LaLlamaDelBosque.Controllers
             if(!ModelState.IsValid)
                 return View(model);
 
-            var note = _notes.Notes.FirstOrDefault(n => n.Id == model.Id);
+            var note = Notes.FirstOrDefault(n => n.Id == model.Id);
             if(note is null)
                 return NotFound();
+
+            if(note.CashCloseId.HasValue)
+                return Conflict("Edite los movimientos desde su cierre de caja.");
 
             note.Title = model.Title;
             note.Value = model.Value;
             note.PaymentMethod = model.PaymentMethod;
             note.ShiftDate = model.ShiftDate.Date;
             note.IsVerified = model.IsVerified;
-            SetNotes(_notes);
+            SaveCash();
             TempData["SuccessMessage"] = "Nota actualizada correctamente.";
             return RedirectToAction(nameof(Index), new { shiftDate = model.ShiftDate.ToString("yyyy-MM-dd") });
         }
@@ -148,11 +144,13 @@ namespace LaLlamaDelBosque.Controllers
         [ValidateAntiForgeryToken]
         public IActionResult Delete(int id)
         {
-            var removed = _notes.Notes.RemoveAll(n => n.Id == id) > 0;
+            if(Notes.Any(note => note.Id == id && note.CashCloseId.HasValue))
+                return Conflict("Edite los movimientos desde su cierre de caja.");
+            var removed = Notes.RemoveAll(n => n.Id == id) > 0;
             if(!removed)
                 return NotFound();
 
-            SetNotes(_notes);
+            SaveCash();
             TempData["SuccessMessage"] = "Nota eliminada correctamente.";
             return RedirectToAction(nameof(Index));
         }
@@ -161,12 +159,15 @@ namespace LaLlamaDelBosque.Controllers
         [ValidateAntiForgeryToken]
         public IActionResult ToggleVerified(int id, DateTime shiftDate)
         {
-            var note = _notes.Notes.FirstOrDefault(n => n.Id == id);
+            var note = Notes.FirstOrDefault(n => n.Id == id);
             if(note is null)
                 return NotFound();
 
+            if(note.CashCloseId.HasValue)
+                return Conflict("Edite los movimientos desde su cierre de caja.");
+
             note.IsVerified = !note.IsVerified;
-            SetNotes(_notes);
+            SaveCash();
             return RedirectToAction(nameof(Index), new { shiftDate = shiftDate.ToString("yyyy-MM-dd") });
         }
 
@@ -174,81 +175,89 @@ namespace LaLlamaDelBosque.Controllers
         [ValidateAntiForgeryToken]
         public IActionResult SaveCashClose(IFormCollection collection)
         {
-            var shiftDate = DateTime.Parse(collection["shiftDate"]);
-            _ = int.TryParse(collection["closeId"], out var closeId);
-            var closedBy = collection["closedBy"].ToString().Trim();
-            if(!Constants.CurrentCollaborators.Contains(closedBy, StringComparer.OrdinalIgnoreCase))
-            {
-                TempData["ErrorMessage"] = "Seleccione la colaboradora responsable del cierre.";
-                return RedirectToAction(nameof(Index), new { shiftDate = shiftDate.ToString("yyyy-MM-dd"), closeId = closeId > 0 ? closeId : 0 });
-            }
-            int? paymentCloseId = closeId > 0 ? closeId : null;
-            var shiftPayments = _notes.Notes
-                .Where(note => note.ShiftDate.Date == shiftDate.Date && note.CashCloseId == paymentCloseId)
-                .ToList();
-            if(shiftPayments.Any(n => !n.IsVerified))
-            {
-                TempData["ErrorMessage"] = "No puede hacer cambio de turno: hay pagos SINPE/Tarjeta sin check de comprobación.";
-                return RedirectToAction(nameof(Index), new { shiftDate = shiftDate.ToString("yyyy-MM-dd"), closeId = closeId > 0 ? closeId : 0 });
-            }
+            if(!TryGetContext(collection, out var date, out var closeId))
+                return BadRequest("La fecha o el cierre no es válido.");
 
-            var cashClose = closeId > 0
-                ? _cashRegister.CashClosings.FirstOrDefault(close => close.Id == closeId && close.ShiftDate.Date == shiftDate.Date)
-                : null;
-            if(closeId > 0 && cashClose is null)
+            var existing = FindClose(date, closeId);
+            if(closeId.HasValue && existing is null)
                 return NotFound();
+            if(collection["revision"] != Revision(date, closeId))
+                return StaleCash();
 
-            if(cashClose is null)
+            var saved = PaymentsFor(date, closeId);
+            var submitted = ReadPayments(collection, date, closeId, saved, out var paymentsValid);
+            var responsible = collection["closedBy"].ToString();
+            var keepResponsible = responsible == "historical" && !string.IsNullOrWhiteSpace(existing?.ClosedBy);
+            var worker = int.TryParse(responsible, out var workerId)
+                ? WorkerCatalog.Read().Workers.FirstOrDefault(item => item.Id == workerId && item.IsActive)
+                : null;
+
+            var cashClose = new CashRegisterClose
             {
-                cashClose = new CashRegisterClose
-                {
-                    Id = _cashRegister.CashClosings.Any() ? _cashRegister.CashClosings.Max(c => c.Id) + 1 : 1,
-                    ShiftDate = shiftDate.Date,
-                    ClosedAt = _timeProvider.GetLocalNow().DateTime
-                };
-                _cashRegister.CashClosings.Add(cashClose);
-            }
+                Id = existing?.Id ?? (_cashRegister.CashClosings.Count == 0 ? 1 : _cashRegister.CashClosings.Max(close => close.Id) + 1),
+                ShiftDate = date,
+                ClosedAt = existing?.ClosedAt ?? _timeProvider.GetLocalNow().DateTime,
+                WorkerId = keepResponsible ? existing!.WorkerId : worker?.Id,
+                ClosedBy = keepResponsible || (worker is not null && existing?.WorkerId == worker.Id)
+                    ? existing!.ClosedBy : worker?.Name ?? ""
+            };
 
-            cashClose.InitialCash = ParseMoney(collection["initialCash"]);
-            cashClose.CashReceived = ParseMoney(collection["cashReceived"]);
-            cashClose.FinalCash = ParseMoney(collection["finalCash"]);
-            cashClose.BankDeposit = ParseMoney(collection["bankDeposit"]);
-            cashClose.PrizePayments = ParseMoney(collection["prizePayments"]);
-            cashClose.AccountsReceivable = ParseMoney(collection["accountsReceivable"]);
-            cashClose.ProviderInitialCash = ParseMoney(collection["providerInitialCash"]);
-            cashClose.ProviderFinalCash = ParseMoney(collection["providerFinalCash"]);
-            cashClose.ClosedBy = Constants.CurrentCollaborators.First(name => name.Equals(closedBy, StringComparison.OrdinalIgnoreCase));
-            cashClose.Providers = BuildProviders(collection);
+            var amountsValid = ReadCashAmounts(collection, cashClose);
+            var validAwards = ValidatePrizeLinks(cashClose, existing);
+            var credits = CashCreditStore.ReadCredits(_cashRegister);
+            var previousOffsets = GetOffsets(existing?.Prizes);
+            var offsets = GetOffsets(cashClose.Prizes);
+            var offsetsValid = offsets.All(offset => credits.Credits.Any(credit => credit.Client.Id == offset.Key &&
+                (offset.Value <= previousOffsets.GetValueOrDefault(offset.Key)
+                    || offset.Value <= Math.Round(credit.CreditSummary.Total + previousOffsets.GetValueOrDefault(offset.Key), 2))));
+            var error = !paymentsValid ? "Revise las referencias y los montos de los movimientos."
+                : !keepResponsible && worker is null ? "Seleccione a la persona responsable del cierre."
+                : !amountsValid ? "Revise el efectivo contado, los gastos de proveedores y el detalle de los premios."
+                : !validAwards ? "Seleccione un resultado de Premios para cada pago nuevo. Revise que corresponda al día del cierre o a una fecha anterior."
+                : !offsetsValid ? "El rebajo supera el saldo pendiente de una cuenta. Revise los premios y su saldo actualizado."
+                : submitted.Any(note => !note.IsVerified) ? "Compruebe todos los pagos SINPE y Tarjeta antes de cerrar."
+                : !cashClose.IsBalanced ? $"El cierre no cuadra. Diferencia de caja: {cashClose.Difference.ToCRC()}. Diferencia de proveedores: {cashClose.ProviderDifference.ToCRC()}. Efectivo por distribuir: {cashClose.AllocationDifference.ToCRC()}."
+                : null;
 
-            if(!cashClose.IsBalanced)
-            {
-                TempData["ErrorMessage"] = $"El cierre no cuadra. Diferencia de caja: {cashClose.Difference.ToCRC()}. Diferencia de proveedores: {cashClose.ProviderDifference.ToCRC()}.";
-                return RedirectToAction(nameof(Index), new { shiftDate = shiftDate.ToString("yyyy-MM-dd"), closeId = closeId > 0 ? closeId : 0 });
-            }
+            if(error is not null)
+                return ShowCash(date, existing, submitted, error, cashClose, collection);
 
-            foreach(var payment in shiftPayments)
-                payment.CashCloseId = cashClose.Id;
+            ApplyPrizeOffsets(credits, cashClose, previousOffsets);
+            cashClose.AccountsReceivable = existing is null
+                ? Outstanding(credits)
+                : Math.Max(0, Math.Round(existing.AccountsReceivable + previousOffsets.Values.Sum() - offsets.Values.Sum(), 2));
 
-            SetNotes(_notes);
-            SetCashRegister(_cashRegister);
-            TempData["SuccessMessage"] = "Caja guardada correctamente. Ya puede hacer el cambio de turno.";
-            return RedirectToAction(nameof(Index), new { shiftDate = shiftDate.ToString("yyyy-MM-dd"), closeId = cashClose.Id });
+            foreach(var note in submitted)
+                note.CashCloseId = cashClose.Id;
+            ReplacePayments(saved, submitted);
+            if(existing is not null)
+                _cashRegister.CashClosings.Remove(existing);
+            _cashRegister.CashClosings.Add(cashClose);
+            SaveCash();
+
+            TempData["SuccessMessage"] = "Cierre de caja guardado con sus movimientos.";
+            return RedirectToAction(nameof(Index), new { shiftDate = date.ToString("yyyy-MM-dd"), closeId = cashClose.Id });
         }
 
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public IActionResult DeleteCashClose(int closeId)
+        public IActionResult DeleteCashClose(int closeId, string revision)
         {
             var cashClose = _cashRegister.CashClosings.FirstOrDefault(close => close.Id == closeId);
             if(cashClose is null)
                 return NotFound();
 
-            foreach(var payment in _notes.Notes.Where(note => note.CashCloseId == closeId))
+            if(revision != Revision(cashClose.ShiftDate.Date, closeId))
+                return StaleCash();
+
+            foreach(var payment in Notes.Where(note => note.CashCloseId == closeId))
                 payment.CashCloseId = null;
 
+            if(GetOffsets(cashClose.Prizes).Count > 0)
+                return Conflict("Este cierre tiene rebajos de deuda. Retire los rebajos desde el cierre antes de eliminarlo.");
+
             _cashRegister.CashClosings.Remove(cashClose);
-            SetNotes(_notes);
-            SetCashRegister(_cashRegister);
+            SaveCash();
             TempData["SuccessMessage"] = "Cierre eliminado. Sus movimientos quedaron disponibles para un nuevo cierre.";
             return RedirectToAction(nameof(Index), new { shiftDate = cashClose.ShiftDate.ToString("yyyy-MM-dd") });
         }
@@ -258,111 +267,303 @@ namespace LaLlamaDelBosque.Controllers
             return RedirectToAction(nameof(Index), new { searchText = srcModel.SearchText });
         }
 
-        private static List<ProviderExpense> BuildProviders(IFormCollection collection)
+        private IActionResult ShowCash(DateTime date, CashRegisterClose? existing, List<Note> payments,
+            string? error = null, CashRegisterClose? draft = null, IFormCollection? submittedForm = null)
         {
-            var names = collection["providerNames"];
-            var amounts = collection["providerAmounts"];
-            var providers = new List<ProviderExpense>();
-
-            for(var index = 0; index < Math.Max(names.Count, amounts.Count); index++)
-            {
-                var name = index < names.Count ? names[index] ?? "" : "";
-                var amount = index < amounts.Count ? ParseMoney(amounts[index]) : 0;
-                if(!string.IsNullOrWhiteSpace(name) || amount > 0)
-                {
-                    providers.Add(new ProviderExpense { Name = name, Amount = amount });
-                }
-            }
-
-            return providers;
+            var closeId = existing?.Id;
+            ViewBag.ShiftDate = date.ToString("yyyy-MM-dd");
+            var credits = CashCreditStore.ReadCredits(_cashRegister);
+            var applied = GetOffsets(existing?.Prizes);
+            var visibleClose = draft ?? existing ?? new CashRegisterClose { ShiftDate = date };
+            visibleClose.AccountsReceivable = existing?.AccountsReceivable ?? Outstanding(credits);
+            ViewBag.CashClose = visibleClose;
+            ViewBag.CreditAccounts = credits.Credits.Where(credit => credit.CreditSummary.Total > 0 || applied.ContainsKey(credit.Client.Id))
+                .Select(credit => new PrizeCreditOption(credit.Client.Id, credit.Client.Name,
+                    Math.Round(Math.Max(0, credit.CreditSummary.Total), 2),
+                    Math.Round(Math.Max(0, credit.CreditSummary.Total) + applied.GetValueOrDefault(credit.Client.Id), 2)))
+                .OrderBy(account => account.Name).ToList();
+            ViewBag.DailyClosings = _cashRegister.CashClosings.Where(close => close.ShiftDate.Date == date)
+                .OrderBy(close => close.ClosedAt == default ? close.ShiftDate : close.ClosedAt).ToList();
+            ViewBag.SelectedCloseId = closeId;
+            ViewBag.Collaborators = WorkerCatalog.Read().Workers.Where(worker => worker.IsActive).OrderBy(worker => worker.Name).ToList();
+            ViewBag.RecordedResponsible = existing?.ClosedBy;
+            ViewBag.AwardOptions = PrizeOptions(date).ToList();
+            ViewBag.Revision = Revision(date, closeId);
+            ViewBag.SubmittedForm = submittedForm;
+            ViewBag.Error = error;
+            // Preserve the submitted registration order, including any incomplete rows.
+            return View(nameof(Index), payments);
         }
 
-        private static List<Note> BuildPayments(IFormCollection collection, string prefix, NotePaymentMethod method, DateTime shiftDate, int? closeId)
-        {
-            var ids = collection[$"{prefix}Ids"];
-            var titles = collection[$"{prefix}Titles"];
-            var amounts = collection[$"{prefix}Amounts"];
-            var verifiedIds = collection[$"{prefix}Verified"].Select(value => value ?? "").ToHashSet(StringComparer.OrdinalIgnoreCase);
-            var payments = new List<Note>();
+        private List<Note> PaymentsFor(DateTime date, int? closeId) =>
+            Notes.Where(note => note.ShiftDate.Date == date && note.CashCloseId == closeId).ToList();
 
-            for(var index = 0; index < Math.Max(ids.Count, Math.Max(titles.Count, amounts.Count)); index++)
+        private CashRegisterClose? FindClose(DateTime date, int? closeId) =>
+            _cashRegister.CashClosings.FirstOrDefault(close => close.Id == closeId && close.ShiftDate.Date == date);
+
+        private string Revision(DateTime date, int? closeId) =>
+            Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
             {
-                var title = index < titles.Count ? titles[index]?.Trim() ?? "" : "";
-                var amount = index < amounts.Count ? ParseMoney(amounts[index]) : 0;
-                if(string.IsNullOrWhiteSpace(title) && amount <= 0)
-                    continue;
+                Payments = PaymentsFor(date, closeId),
+                Close = FindClose(date, closeId),
+                AvailableAwards = PrizeOptions(date),
+                DailyCloseIds = _cashRegister.CashClosings.Where(close => close.ShiftDate.Date == date)
+                    .Select(close => close.Id).OrderBy(id => id)
+            })));
 
-                var idText = index < ids.Count ? ids[index] ?? "0" : "0";
-                _ = int.TryParse(idText, out var id);
+        private IActionResult StaleCash() =>
+            Conflict("La caja cambió desde que abrió esta página. Vuelva a abrir el día antes de guardar para conservar los movimientos registrados.");
+
+        private static bool TryGetContext(IFormCollection form, out DateTime date, out int? closeId)
+        {
+            closeId = null;
+            if(!DateTime.TryParseExact(form["shiftDate"], "yyyy-MM-dd", CultureInfo.InvariantCulture, DateTimeStyles.None, out date))
+                return false;
+            if(string.IsNullOrEmpty(form["closeId"]))
+                return true;
+            if(!int.TryParse(form["closeId"], out var id) || id <= 0)
+                return false;
+            closeId = id;
+            return true;
+        }
+
+        private static List<Note> ReadPayments(IFormCollection form, DateTime date, int? closeId,
+            List<Note> saved, out bool valid)
+        {
+            var payments = new List<Note>();
+            var usedIds = new HashSet<int>();
+            var savedIds = saved.Where(note => note.PaymentMethod == NotePaymentMethod.SINPE).Select(note => note.Id).ToHashSet();
+            valid = form["paymentRows"] == "present";
+
+            var ids = form["sinpeIds"];
+            var titles = form["sinpeTitles"];
+            var amounts = form["sinpeAmounts"];
+            var verified = form["sinpeVerified"].ToHashSet();
+            valid &= ids.Count == titles.Count && ids.Count == amounts.Count;
+            for(var i = 0; i < ids.Count; i++)
+            {
+                var key = ids[i];
+                var title = i < titles.Count ? titles[i]?.Trim() ?? "" : "";
+                var hasAmount = TryMoney(i < amounts.Count ? amounts[i] : null, out var amount);
+                if(!int.TryParse(key, out var id))
+                {
+                    valid &= key?.StartsWith("new-", StringComparison.Ordinal) == true;
+                    id = 0;
+                }
+                else if(id <= 0 || !savedIds.Contains(id) || !usedIds.Add(id))
+                {
+                    valid = false;
+                    id = 0;
+                }
+
+                valid &= title.Length > 0 && hasAmount && (amount > 0 ||
+                    saved.Any(note => note.Id == id && note.Value == amount));
                 payments.Add(new Note
                 {
-                    Id = id,
-                    CashCloseId = closeId,
-                    Title = title,
-                    Value = amount,
-                    PaymentMethod = method,
-                    ShiftDate = shiftDate,
-                    IsVerified = verifiedIds.Contains(idText)
+                    Id = id, Title = title, Value = amount, PaymentMethod = NotePaymentMethod.SINPE,
+                    ShiftDate = date, CashCloseId = closeId, IsVerified = verified.Contains(key)
                 });
             }
+
+            var cards = saved.Where(note => note.PaymentMethod == NotePaymentMethod.Tarjeta).ToList();
+            var hasCardAmount = TryMoney(form["cardTotal"], out var cardAmount);
+            var cardVerified = form["cardVerified"] == "yes";
+            valid &= hasCardAmount;
+            if(hasCardAmount && cardAmount == Math.Round(cards.Sum(note => note.Value), 2))
+            {
+                if(cards.All(note => note.IsVerified) == cardVerified)
+                    payments.AddRange(cards.Select(note => new Note
+                    {
+                        Id = note.Id, Title = note.Title, Value = note.Value, PaymentMethod = note.PaymentMethod,
+                        ShiftDate = date, CashCloseId = closeId, IsVerified = note.IsVerified
+                    }));
+                else if(cardVerified)
+                    payments.AddRange(cards.Select(note => new Note
+                    {
+                        Id = note.Id, Title = note.Title, Value = note.Value, PaymentMethod = note.PaymentMethod,
+                        ShiftDate = date, CashCloseId = closeId, IsVerified = true
+                    }));
+                else if(cardAmount > 0)
+                    payments.Add(CardPayment(cards[0].Id, date, closeId, cardAmount, false));
+            }
+            else if(cardAmount > 0)
+                payments.Add(CardPayment(cards.FirstOrDefault()?.Id ?? 0, date, closeId, cardAmount, cardVerified));
 
             return payments;
         }
 
-        private static double ParseMoney(string? value)
-        {
-            if(string.IsNullOrWhiteSpace(value))
-                return 0;
+        private static Note CardPayment(int id, DateTime date, int? closeId, double amount, bool verified) =>
+            new() { Id = id, ShiftDate = date, CashCloseId = closeId, Title = "Total de tarjeta",
+                Value = amount, PaymentMethod = NotePaymentMethod.Tarjeta, IsVerified = verified };
 
-            var sanitized = value.Replace("₡", "").Replace(",", "").Trim();
-            return double.TryParse(sanitized, System.Globalization.NumberStyles.Any, System.Globalization.CultureInfo.InvariantCulture, out var amount)
-                ? amount
-                : 0;
+        private void ReplacePayments(List<Note> saved, List<Note> submitted)
+        {
+            var nextId = Notes.Count == 0 ? 1 : Notes.Max(note => note.Id) + 1;
+            foreach(var note in submitted.Where(note => note.Id == 0))
+                note.Id = nextId++;
+
+            foreach(var note in saved)
+                Notes.Remove(note);
+            Notes.AddRange(submitted);
         }
 
-        private NoteModel GetNotes()
+        private static bool ReadCashAmounts(IFormCollection form, CashRegisterClose close)
         {
-            var notes = _repository.Read<NoteModel>("Notes", new NoteModel());
-            foreach(var note in notes.Notes.Where(n => n.ShiftDate == default))
+            var valid = true;
+            double Amount(string key)
             {
-                note.ShiftDate = _timeProvider.GetLocalNow().Date;
+                var raw = form[key].ToString();
+                if(string.IsNullOrWhiteSpace(raw))
+                    return 0;
+                valid &= TryMoney(raw, out var amount);
+                return amount;
             }
-            return notes;
+
+            close.InitialCash = Amount("initialCash");
+            close.CashReceived = Amount("cashReceived");
+            close.FinalCash = Amount("finalCash");
+            close.CountedCash = Amount("countedCash");
+            valid &= !string.IsNullOrWhiteSpace(form["countedCash"]);
+            close.CashRemoved = Amount("cashRemoved");
+            close.BankDeposit = Amount("bankDeposit");
+            valid &= ReadPrizes(form, close);
+            close.ProviderInitialCash = Amount("providerInitialCash");
+            close.ProviderFinalCash = Amount("providerFinalCash");
+
+            var providers = form["providerNames"];
+            var amounts = form["providerAmounts"];
+            var sources = form["providerSources"];
+            var references = form["providerReferences"];
+            valid &= providers.Count == amounts.Count && providers.Count == sources.Count && providers.Count == references.Count;
+            for(var i = 0; i < providers.Count; i++)
+            {
+                var name = providers[i]?.Trim() ?? "";
+                var reference = i < references.Count ? references[i]?.Trim() ?? "" : "";
+                var sourceValid = Enum.TryParse(i < sources.Count ? sources[i] : null, out ProviderSource source)
+                    && Enum.IsDefined(source);
+                var amountValid = TryMoney(i < amounts.Count ? amounts[i] : null, out var amount);
+                valid &= name.Length > 0 && sourceValid && amountValid && amount > 0
+                    && (source != ProviderSource.External || reference.Length > 0);
+                close.Providers.Add(new ProviderExpense { Name = name, Amount = amount, Source = source, Reference = reference });
+            }
+            return valid;
         }
 
-        private void SetNotes(NoteModel notes)
+        private static bool ReadPrizes(IFormCollection form, CashRegisterClose close)
         {
-            _repository.Write<NoteModel>("Notes", notes);
+            var prizes = form["prizeNames"];
+            var paid = form["prizeCash"];
+            var offsets = form["prizeOffsets"];
+            var clients = form["prizeClients"];
+            var awards = form["prizeAwards"];
+            var valid = prizes.Count == paid.Count && prizes.Count == offsets.Count && prizes.Count == clients.Count && prizes.Count == awards.Count;
+            close.Prizes = new List<CashPrize>();
+            for(var i = 0; i < prizes.Count; i++)
+            {
+                var cashValid = TryMoney(i < paid.Count ? paid[i] : null, out var cash);
+                var rawOffset = i < offsets.Count ? offsets[i] : null;
+                double offset = 0;
+                var offsetValid = string.IsNullOrWhiteSpace(rawOffset) || TryMoney(rawOffset, out offset);
+                int? clientId = i < clients.Count && int.TryParse(clients[i], out var id) && id > 0 ? id : null;
+                valid &= cashValid && offsetValid && cash + offset > 0 && (offset == 0 || clientId.HasValue);
+                close.Prizes.Add(new CashPrize
+                {
+                    AwardKey = i < awards.Count && !string.IsNullOrEmpty(awards[i]) ? awards[i] : null,
+                    Name = prizes[i]?.Trim() ?? "", CashPaid = cash, ClientId = clientId, DebtOffset = offset
+                });
+            }
+            close.PrizePayments = Math.Round(close.Prizes.Sum(prize => prize.CashPaid), 2);
+            return valid;
         }
 
-        private CashRegisterModel GetCashRegister()
+        private static IEnumerable<CashAwardOption> PrizeOptions(DateTime date) =>
+            CashAwardLinks.ReadAwards().Awards.Where(award => award.Date.Date <= date.Date)
+                .OrderByDescending(award => award.Date)
+                .SelectMany(award => award.AwardLines.OrderBy(line => line.Order)
+                    .Select(line => new CashAwardOption(CashAwardLinks.Key(award.Id, line.Order), award.Date, line.Description, line.Number)))
+                .DistinctBy(option => option.Key);
+
+        private static bool ValidatePrizeLinks(CashRegisterClose close, CashRegisterClose? existing)
         {
-            return _repository.Read<CashRegisterModel>("CashRegister", new CashRegisterModel());
+            var keys = PrizeOptions(close.ShiftDate).Select(option => option.Key).ToHashSet();
+            // An existing unlinked payout may be kept as-is or associated with a result.
+            var historical = existing?.Prizes?.Where(prize => prize.AwardKey is null).ToList() ?? [];
+            if(existing is { Prizes: null, PrizePayments: > 0 })
+                historical.Add(new CashPrize { Name = "Total histórico", CashPaid = existing.PrizePayments });
+
+            foreach(var prize in close.Prizes ?? [])
+            {
+                if(prize.AwardKey is not null)
+                {
+                    if(!keys.Contains(prize.AwardKey))
+                        return false;
+                    continue;
+                }
+                var legacy = historical.FindIndex(item => item.Name == prize.Name && item.CashPaid == prize.CashPaid
+                    && item.ClientId == prize.ClientId && item.DebtOffset == prize.DebtOffset);
+                if(legacy < 0)
+                    return false;
+                historical.RemoveAt(legacy);
+            }
+            return true;
         }
 
-        private void SetCashRegister(CashRegisterModel cashRegister)
-        {
-            _repository.Write<CashRegisterModel>("CashRegister", cashRegister);
-        }
+        private static Dictionary<int, double> GetOffsets(List<CashPrize>? prizes) =>
+            (prizes ?? []).Where(prize => prize.ClientId.HasValue && prize.DebtOffset > 0)
+                .GroupBy(prize => prize.ClientId!.Value)
+                .ToDictionary(group => group.Key, group => Math.Round(group.Sum(prize => prize.DebtOffset), 2));
 
-        private void MigrateLegacyPaymentAssignments()
+        private static double Outstanding(CreditModel credits) =>
+            Math.Round(credits.Credits.Sum(credit => Math.Max(0, credit.CreditSummary.Total)), 2);
+
+        private void ApplyPrizeOffsets(CreditModel credits, CashRegisterClose close, Dictionary<int, double> previous)
         {
-            if(_cashRegister.DataVersion >= 1)
+            var offsets = GetOffsets(close.Prizes);
+            if(previous.Count == 0 && offsets.Count == 0)
                 return;
 
-            foreach(var closingsByDate in _cashRegister.CashClosings.GroupBy(close => close.ShiftDate.Date))
+            foreach(var credit in credits.Credits)
             {
-                if(closingsByDate.Count() != 1)
+                var clientId = credit.Client.Id;
+                var prior = previous.GetValueOrDefault(clientId);
+                var amount = offsets.GetValueOrDefault(clientId);
+                if(prior == amount)
                     continue;
-
-                var closeId = closingsByDate.Single().Id;
-                foreach(var note in _notes.Notes.Where(note => note.ShiftDate.Date == closingsByDate.Key && !note.CashCloseId.HasValue))
-                    note.CashCloseId = closeId;
+                var line = credit.CreditLines.FirstOrDefault(item => item.CashCloseId == close.Id);
+                if(amount == 0 && line is not null)
+                    credit.CreditLines.Remove(line);
+                else if(line is not null)
+                    line.Amount = -amount;
+                else
+                {
+                    credit.CreditLines.Add(new CreditLine
+                    {
+                        Id = credit.CreditLines.Count == 0 ? 1 : credit.CreditLines.Max(item => item.Id) + 1,
+                        CreatedDate = close.ShiftDate,
+                        Description = $"Rebajo de premio · cierre #{close.Id}",
+                        Amount = -amount, CashCloseId = close.Id
+                    });
+                }
+                credit.CreditSummary.Total = Math.Round(credit.CreditSummary.Total + prior - amount, 2);
+                credit.CreditSummary.CalculateStatus(credit.Client.Limit);
             }
+            _cashRegister.Credits = credits;
+        }
 
-            _cashRegister.DataVersion = 1;
-            SetNotes(_notes);
-            SetCashRegister(_cashRegister);
+        private static bool TryMoney(string? value, out double amount)
+        {
+            // Number inputs submit using a decimal point regardless of browser locale.
+            var valid = decimal.TryParse(value, NumberStyles.AllowDecimalPoint, CultureInfo.InvariantCulture, out var parsed)
+                && parsed >= 0 && parsed <= 999_999_999_999m && decimal.Round(parsed, 2) == parsed;
+            amount = valid ? (double)parsed : 0;
+            return valid;
+        }
+
+        private void SaveCash()
+        {
+            // A close and its payment assignments must commit as one file replacement.
+            _cashRegister.DataVersion = 2;
+            JsonFile.WriteAtomically("CashRegister", _cashRegister);
         }
     }
 }

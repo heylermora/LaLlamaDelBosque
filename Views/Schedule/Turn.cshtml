@@ -7,6 +7,7 @@
 @{
     ViewData["Title"] = "Turnos";
     var selectedDate = ViewBag.ShiftDate as string ?? DateTime.Today.ToString("yyyy-MM-dd");
+    var now = (DateTime)ViewBag.Now;
     var date = DateTime.TryParse(selectedDate, out var parsedDate) ? parsedDate : DateTime.Today;
     var month = new DateTime(date.Year, date.Month, 1);
     var previousMonth = month.AddMonths(-1).ToString("yyyy-MM-dd");
@@ -20,7 +21,7 @@
     <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
         <div>
             <h1 class="display-6 mb-1">Turnos del día</h1>
-            <p class="text-muted mb-0">Cambia el día para revisar o cerrar turnos pendientes de fechas específicas.</p>
+            <p class="text-muted mb-0">Consulte las entradas y salidas del día y finalice los turnos con su hora real de salida.</p>
         </div>
         <form asp-controller="Schedule" asp-action="Turn" method="get" class="card border-0 shadow-sm">
             <div class="card-body p-2 d-flex gap-2 align-items-center">
@@ -34,10 +35,14 @@
         </form>
     </div>
 
+    @if(TempData["ScheduleError"] is string error) { <p class="alert alert-danger" role="alert">@error</p> }
+    @if(TempData["ScheduleSuccess"] is string success) { <p class="alert alert-success" role="status">@success</p> }
+
+    <section aria-label="Turnos del día">
     @if(!Model.Any())
     {
         <div class="alert alert-info border-0 shadow-sm" role="alert">
-            No hay turnos pendientes para este día.
+            No hay turnos programados para este día. <a asp-action="Create" class="alert-link">Crear horario</a>
         </div>
     }
     else
@@ -45,46 +50,58 @@
         <div class="row row-cols-1 row-cols-lg-2 g-3">
             @foreach(var item in Model)
             {
+                var future = item.CreatedDate >= now;
+                var status = item.IsCompleted ? "Finalizado" : future ? "Programado" : "Pendiente de finalizar";
+                var suggestedExit = date.Date == now.Date && item.FinishDate > now ? now : item.FinishDate;
+                var canSuggestExit = suggestedExit > item.CreatedDate && suggestedExit <= now;
+                var lastDay = item.FinishDate.Date > item.CreatedDate.Date ? item.FinishDate.Date : item.CreatedDate.Date;
+                var latestExit = lastDay < now.Date ? lastDay.AddHours(23).AddMinutes(59) : now;
                 <div class="col">
                     <div class="card border-0 shadow-sm h-100">
                         <div class="card-body">
                             <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
                                 <div>
                                     <div class="small text-muted text-uppercase">Colaborador</div>
-                                    <h4 class="mb-0">@item.Name</h4>
+                                    <h2 class="h5 mb-0">@item.Name</h2>
                                 </div>
-                                <span class="badge text-bg-warning">Pendiente</span>
+                                <span class="badge @(item.IsCompleted ? "text-bg-success" : "text-bg-secondary")">@status</span>
                             </div>
                             <div class="row g-3">
                                 <div class="col-6">
                                     <div class="small text-muted">Entrada</div>
-                                    <div class="fw-semibold">@item.CreatedDate.ToShortTimeString()</div>
+                                    <div class="fw-semibold">@item.CreatedDate.ToString("HH:mm")</div>
                                 </div>
                                 <div class="col-6">
-                                    <div class="small text-muted">Hasta ahora</div>
-                                    <div class="fw-semibold">@item.FinishDate.ToShortTimeString()</div>
+                                    <div class="small text-muted">@(item.IsCompleted ? "Salida real" : "Salida programada")</div>
+                                    <div class="fw-semibold">@item.FinishDate.ToString(item.FinishDate.Date == item.CreatedDate.Date ? "HH:mm" : "dd/MM HH:mm")</div>
                                 </div>
                                 <div class="col-6">
-                                    <div class="small text-muted">Horas</div>
+                                    <div class="small text-muted">@(item.IsCompleted ? "Horas trabajadas" : "Horas programadas")</div>
                                     <div class="h5 mb-0">@item.Hours</div>
                                 </div>
                                 <div class="col-6">
-                                    <div class="small text-muted">Salario</div>
+                                    <div class="small text-muted">@(item.IsCompleted ? "Salario" : "Salario previsto")</div>
                                     <div class="h5 mb-0">@item.Salary.ToCRC()</div>
                                 </div>
                             </div>
                         </div>
-                        <div class="card-footer bg-white border-0 pt-0">
-                            <button type="button" class="btn btn-success w-100 d-inline-flex justify-content-center align-items-center gap-2" onclick="location.href='@Url.Action("Finish", "Schedule", new { Id = item.Id })'">
-                                <span class="material-icons">check_circle</span>
-                                Terminar turno
-                            </button>
-                        </div>
+                        @if(!item.IsCompleted && !future)
+                        {
+                            <form asp-action="Finish" asp-route-id="@item.Id" method="post" class="card-footer bg-white border-0 pt-0">
+                                <label class="form-label" for="finish-@item.Id">Salida real de @item.Name</label>
+                                <input class="form-control mb-2" type="datetime-local" id="finish-@item.Id" name="finishedAt"
+                                       value="@(canSuggestExit ? suggestedExit.ToString("yyyy-MM-ddTHH:mm") : null)"
+                                       min="@item.CreatedDate.AddMinutes(1).ToString("yyyy-MM-ddTHH:mm")" max="@latestExit.ToString("yyyy-MM-ddTHH:mm")" required />
+                                <button type="submit" class="btn btn-success w-100">Terminar turno</button>
+                            </form>
+                        }
                     </div>
                 </div>
             }
         </div>
     }
+
+    </section>
 
     <section class="card border-0 shadow-sm mt-4">
         <div class="card-body p-4">
@@ -94,9 +111,9 @@
                     <p class="text-muted small mb-0">Seleccione un día y luego el cierre que desea consultar o editar.</p>
                 </div>
                 <div class="btn-group">
-                    <a class="btn btn-outline-secondary" asp-action="Turn" asp-route-shiftDate="@previousMonth">‹</a>
+                    <a class="btn btn-outline-secondary" asp-action="Turn" asp-route-shiftDate="@previousMonth" aria-label="Mes anterior">‹</a>
                     <span class="btn btn-light disabled text-capitalize">@month.ToString("MMMM yyyy", new CultureInfo("es-CR"))</span>
-                    <a class="btn btn-outline-secondary" asp-action="Turn" asp-route-shiftDate="@nextMonth">›</a>
+                    <a class="btn btn-outline-secondary" asp-action="Turn" asp-route-shiftDate="@nextMonth" aria-label="Mes siguiente">›</a>
                 </div>
             </div>
 
@@ -108,7 +125,7 @@
                     @for(var index = 0; index < 42; index++) {
                         var day = calendarStart.AddDays(index);
                         var closeCount = closingCounts.GetValueOrDefault(day.Date);
-                        <a asp-action="Turn" asp-route-shiftDate="@day.ToString("yyyy-MM-dd")" class="calendar-day @(day.Month != month.Month ? "outside" : "") @(closeCount > 0 ? "closed" : "") @(day.Date == date.Date ? "selected" : "")">
+                        <a asp-action="Turn" asp-route-shiftDate="@day.ToString("yyyy-MM-dd")" aria-current="@(day.Date == date.Date ? "date" : null)" aria-label="@(day.ToString("D", new CultureInfo("es-CR"))), @closeCount cierres" class="calendar-day @(day.Month != month.Month ? "outside" : "") @(closeCount > 0 ? "closed" : "") @(day.Date == date.Date ? "selected" : "")">
                             <span>@day.Day</span>
                             @if(closeCount > 0) { <small>@closeCount @(closeCount == 1 ? "cierre" : "cierres")</small> }
                         </a>
@@ -118,7 +135,7 @@
 
             <div class="d-flex justify-content-between align-items-center mb-2">
                 <h3 class="h6 mb-0">Cierres del @date.ToString("dd MMMM yyyy", new CultureInfo("es-CR"))</h3>
-                <a class="btn btn-sm btn-success" asp-controller="Note" asp-action="Index" asp-route-shiftDate="@selectedDate">+ Crear cierre</a>
+                <a class="btn btn-sm btn-success" asp-controller="Note" asp-action="Index" asp-route-shiftDate="@selectedDate">Ir a caja</a>
             </div>
             @if(!dailyClosings.Any()) {
                 <p class="text-muted mb-0">No hay cierres guardados para este día.</p>

@@ -1,30 +1,43 @@
-﻿using LaLlamaDelBosque.Models;
-using LaLlamaDelBosque.Interfaces;
+﻿using LaLlamaDelBosque.Services;
+using LaLlamaDelBosque.Models;
 using LaLlamaDelBosque.Utils;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Mvc.Filters;
 
 namespace LaLlamaDelBosque.Controllers
 {
-    [Authorize]
+    [Authorize, CashCreditTransaction]
     public class ScheduleController: Controller
     {
-        private ScheduleModel _schedules;
-        private readonly IJsonRepository _repository;
+        private static readonly SemaphoreSlim ScheduleLock = new(1);
+        private ScheduleModel _schedules = null!;
         private readonly TimeProvider _timeProvider;
 
-        public ScheduleController(IJsonRepository repository, TimeProvider timeProvider)
+        public ScheduleController(TimeProvider timeProvider)
         {
-            _repository = repository;
             _timeProvider = timeProvider;
-            _schedules = GetSchedules();
+        }
+
+        public override async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
+        {
+            await ScheduleLock.WaitAsync(HttpContext.RequestAborted);
+            try
+            {
+                _schedules = JsonFile.ReadOrDefault("Schedules", new ScheduleModel());
+                await next();
+            }
+            finally
+            {
+                ScheduleLock.Release();
+            }
         }
 
         // GET: Schedule
         public ActionResult Index()
         {
             _schedules.Schedules = _schedules.Schedules.OrderBy(s => s.CreatedDate).ToList();
-            TempData["Message"] = GetMessage(_schedules.Schedules);
+            ViewData["ScheduleMessage"] = GetMessage(_schedules.Schedules);
             return View(_schedules.Schedules);
         }
 
@@ -32,17 +45,13 @@ namespace LaLlamaDelBosque.Controllers
         public ActionResult Turn(DateTime? shiftDate)
         {
             var selectedDate = shiftDate?.Date ?? _timeProvider.GetLocalNow().Date;
-            var schedules = _schedules.Schedules.Where(x =>
-                !x.IsCompleted &&
-                x.CreatedDate.Date == selectedDate);
+            if(!ModelState.IsValid || selectedDate.Year <= 1 || selectedDate.Year >= 9999)
+                return BadRequest("La fecha seleccionada no es válida.");
 
-            foreach(var schedule in schedules)
-            {
-                schedule.FinishDate = _timeProvider.GetLocalNow().DateTime;
-            }
-
+            var schedules = _schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == selectedDate);
+            ViewBag.Now = _timeProvider.GetLocalNow().DateTime;
             ViewBag.ShiftDate = selectedDate.ToString("yyyy-MM-dd");
-            var cashRegister = _repository.Read<CashRegisterModel>("CashRegister", new CashRegisterModel());
+            var cashRegister = JsonFile.ReadOrDefault("CashRegister", new CashRegisterModel());
             ViewBag.DailyClosings = cashRegister.CashClosings
                 .Where(close => close.ShiftDate.Date == selectedDate)
                 .OrderBy(close => close.ClosedAt == default ? close.ShiftDate : close.ClosedAt)
@@ -53,57 +62,75 @@ namespace LaLlamaDelBosque.Controllers
             return View(schedules.OrderBy(s => s.CreatedDate));
         }
 
-        // POST: Schedule/Turn
-        public ActionResult Finish(int id)
+        [HttpPost]
+        [ValidateAntiForgeryToken]
+        public ActionResult Finish(int id, DateTime? finishedAt)
         {
-            var schedule = _schedules.Schedules.First(x => x.Id == id);
-            if(schedule.CreatedDate.Hour < schedule.FinishDate.Hour)
+            var schedule = _schedules.Schedules.FirstOrDefault(item => item.Id == id);
+            if(schedule is null)
+                return NotFound();
+
+            var now = _timeProvider.GetLocalNow().DateTime;
+            var lastShiftDay = schedule.FinishDate.Date > schedule.CreatedDate.Date
+                ? schedule.FinishDate.Date : schedule.CreatedDate.Date;
+            if(schedule.IsCompleted)
+                TempData["ScheduleError"] = "Este turno ya está finalizado.";
+            else if(!ModelState.IsValid || !finishedAt.HasValue || finishedAt.Value <= schedule.CreatedDate || finishedAt.Value > now
+                || finishedAt.Value.Date > lastShiftDay)
+                TempData["ScheduleError"] = "Ingrese la salida real después de la entrada, dentro de las fechas del horario y hasta la hora actual.";
+            else
             {
-                _schedules.Schedules.First(x => x.Id == id).IsCompleted = true;
-                _schedules.Schedules.First(x => x.Id == id).FinishDate = _timeProvider.GetLocalNow().DateTime;
+                schedule.IsCompleted = true;
+                schedule.FinishDate = finishedAt.Value;
                 SetSchedules(_schedules);
+                TempData["ScheduleSuccess"] = "Turno finalizado.";
             }
             return RedirectToAction(nameof(Turn), new { shiftDate = schedule.CreatedDate.ToString("yyyy-MM-dd") });
         }
 
-        // GET: Schedule/Create
+        [HttpGet]
         public ActionResult Create()
         {
             ViewData["Names"] = GetWorkers();
-            return View(new Schedule());
+            var today = _timeProvider.GetLocalNow().Date;
+            return View(new Schedule { CreatedDate = today.AddHours(8), FinishDate = today.AddHours(20) });
         }
 
-        // POST: Schedule/Create
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public ActionResult Create(IFormCollection collection)
+        public ActionResult Create(int? workerId, DateTime? createdDate, DateTime? finishDate)
         {
-            try
+            var workers = GetWorkers();
+            var worker = workers.FirstOrDefault(item => item.Id == workerId);
+            var schedule = new Schedule
             {
-                var date = DateTime.Parse(collection["createddate"]);
-                var finish = DateTime.Parse(collection["finishdate"]);
+                Name = worker?.Name ?? "",
+                WorkerId = workerId,
+                CreatedDate = createdDate.GetValueOrDefault(),
+                FinishDate = finishDate.GetValueOrDefault()
+            };
 
-                var schedule = new Schedule()
-                {
-                    Id = _schedules.Schedules.LastOrDefault()?.Id + 1 ?? 1,
-                    Name = collection["name"],
-                    CreatedDate = date,
-                    FinishDate = new DateTime(date.Year, date.Month, date.Day, finish.Hour, finish.Minute, finish.Second),
-                };
-
-                _schedules.Schedules.Add(schedule);
-                SetSchedules(_schedules);
-                return RedirectToAction(nameof(Index));
-            }
-            catch
+            if(worker is null)
+                ModelState.AddModelError(nameof(Schedule.WorkerId), "Seleccione una persona de la lista.");
+            ValidateDates(createdDate, finishDate);
+            if(!ModelState.IsValid)
             {
-                return View();
+                ViewData["Names"] = workers;
+                return View(schedule);
             }
+
+            schedule.Id = _schedules.Schedules.Count == 0 ? 1 : _schedules.Schedules.Max(item => item.Id) + 1;
+            _schedules.Schedules.Add(schedule);
+            SetSchedules(_schedules);
+            TempData["ScheduleSuccess"] = "Horario creado.";
+            return RedirectToAction(nameof(Index));
         }
 
         // GET: Schedule/Details/5
         public ActionResult Details(int id)
         {
+            if(!_schedules.Schedules.Any(item => item.Id == id))
+                return NotFound();
             TempData["Id"] = id;
             TempData["Method"] = "Details";
             return RedirectToAction("Index");
@@ -112,6 +139,8 @@ namespace LaLlamaDelBosque.Controllers
         // GET: Schedule/Edit/5
         public ActionResult Edit(int id)
         {
+            if(!_schedules.Schedules.Any(item => item.Id == id))
+                return NotFound();
             TempData["Id"] = id;
             TempData["Method"] = "Edit";
             return RedirectToAction(nameof(Index));
@@ -120,25 +149,36 @@ namespace LaLlamaDelBosque.Controllers
         // POST: Schedule/Edit/5
         [HttpPost]
         [ValidateAntiForgeryToken]
-        public ActionResult Edit(IFormCollection collection)
+        public ActionResult Edit(int id, DateTime? createdDate, DateTime? finishDate)
         {
-            try
+            var schedule = _schedules.Schedules.FirstOrDefault(item => item.Id == id);
+            if(schedule is null)
+                return NotFound();
+
+            ValidateDates(createdDate, finishDate);
+            if(schedule.IsCompleted && finishDate > _timeProvider.GetLocalNow().DateTime)
+                ModelState.AddModelError(nameof(Schedule.FinishDate), "La salida de un turno terminado no puede estar en el futuro.");
+            if(!ModelState.IsValid)
             {
-                var schedule = _schedules.Schedules.First(x => x.Id == int.Parse(collection["id"]));
-                schedule.CreatedDate = DateTime.Parse(collection["createddate"]);
-                schedule.FinishDate = DateTime.Parse(collection["finishdate"]);
-                SetSchedules(_schedules);
-                return RedirectToAction(nameof(Index));
+                ViewData["SchedulePanel"] = "Edit";
+                ViewData["ScheduleId"] = id;
+                var ordered = _schedules.Schedules.OrderBy(item => item.CreatedDate).ToList();
+                ViewData["ScheduleMessage"] = GetMessage(ordered);
+                return View(nameof(Index), ordered);
             }
-            catch
-            {
-                return RedirectToAction(nameof(Index));
-            }
+
+            schedule.CreatedDate = createdDate!.Value;
+            schedule.FinishDate = finishDate!.Value;
+            SetSchedules(_schedules);
+            TempData["ScheduleSuccess"] = "Horario actualizado.";
+            return RedirectToAction(nameof(Index));
         }
 
         // GET: Schedule/Delete/5
         public ActionResult Delete(int id)
         {
+            if(!_schedules.Schedules.Any(item => item.Id == id))
+                return NotFound();
             TempData["Id"] = id;
             TempData["Method"] = "Delete";
             return RedirectToAction("Index");
@@ -149,43 +189,38 @@ namespace LaLlamaDelBosque.Controllers
         [ValidateAntiForgeryToken]
         public ActionResult Delete(string id)
         {
-            try
-            {
-                var schedule = _schedules.Schedules.First(x => x.Id == int.Parse(id));
-                _schedules.Schedules.Remove(schedule);
-                SetSchedules(_schedules);
+            if(!int.TryParse(id, out var scheduleId))
+                return BadRequest();
+            var schedule = _schedules.Schedules.FirstOrDefault(item => item.Id == scheduleId);
+            if(schedule is null)
+                return NotFound();
 
-                return RedirectToAction(nameof(Index));
-            }
-            catch
-            {
-                return View();
-            }
+            _schedules.Schedules.Remove(schedule);
+            SetSchedules(_schedules);
+            TempData["ScheduleSuccess"] = "Horario eliminado.";
+            return RedirectToAction(nameof(Index));
         }
 
-        private List<Worker> GetWorkers()
+        private void ValidateDates(DateTime? createdDate, DateTime? finishDate)
         {
-            var workers = _repository.Read<WorkerModel>("Workers", new WorkerModel());
-            return workers.Workers;
+            if(!createdDate.HasValue)
+                ModelState.AddModelError(nameof(Schedule.CreatedDate), "Ingrese la fecha y hora de entrada.");
+            if(!finishDate.HasValue || finishDate <= createdDate)
+                ModelState.AddModelError(nameof(Schedule.FinishDate), "La salida debe ser posterior a la entrada.");
         }
 
-        private ScheduleModel GetSchedules()
-        {
-            var schedules = _repository.Read<ScheduleModel>("Schedules", new ScheduleModel());
-            return schedules;
-        }
+        private static List<Worker> GetWorkers() =>
+            WorkerCatalog.Read().Workers.Where(worker => worker.IsActive).OrderBy(worker => worker.Name).ToList();
 
-        private void SetSchedules(ScheduleModel schedules)
-        {
-            _repository.Write<ScheduleModel>("Schedules", schedules);
-        }
+        private static void SetSchedules(ScheduleModel schedules) =>
+            JsonFile.WriteAtomically("Schedules", schedules);
 
         private string GetMessage(IList<Schedule> schedules)
         {
             var text = "";
             foreach(var schedule in schedules)
             {
-                text += "%0A";
+                text += "\n";
                 text += $"✅ {schedule.Name.ToUpper()}: {schedule.CreatedDate.ToShortDateString()} de {schedule.CreatedDate.ToShortTimeString()} a {schedule.FinishDate.ToShortTimeString()} ";
             }
             return text;

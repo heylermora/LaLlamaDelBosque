@@ -33,28 +33,39 @@
                         }₡ @cumulative
                     </td>
                     <td style="text-align:center">
-                        <div class="btn-group mx-auto" role="group">
-                            <!-- Refresh -->
-                            <button type="button" class="btn" onclick="showPartial('refreshPartial-@Model.Client.Id-@line.Id')">
-                                <span class="material-icons icon icon-dark">mode_edit</span>
-                            </button>
-                            <!-- Remove -->
-                            <button type="button" class="btn" onclick="showPartial('removePartial-@Model.Client.Id-@line.Id')">
-                                <span class="material-icons icon icon-danger">delete</span>
-                            </button>
-                        </div>
+                        @if(line.CashCloseId.HasValue)
+                        {
+                            <a asp-controller="Note" asp-action="Index" asp-route-closeId="@line.CashCloseId"
+                               asp-route-shiftDate="@line.CreatedDate.ToString("yyyy-MM-dd")">Ver en Caja</a>
+                        }
+                        else
+                        {
+                            <div class="btn-group mx-auto" role="group">
+                                <!-- Refresh -->
+                                <button type="button" class="btn" onclick="showPartial('refreshPartial-@Model.Client.Id-@line.Id')">
+                                    <span class="material-icons icon icon-dark">mode_edit</span>
+                                </button>
+                                <!-- Remove -->
+                                <button type="button" class="btn" onclick="showPartial('removePartial-@Model.Client.Id-@line.Id')">
+                                    <span class="material-icons icon icon-danger">delete</span>
+                                </button>
+                            </div>
+                        }
                     </td>
                 </tr>
-                <tr id="removePartial-@Model.Client.Id-@line.Id">
-                    <td colspan="7">
-                        <partial name="_Remove" model="new CreditConnectionModel{ClientId= Model.Client.Id, LineId= line.Id}" />
-                    </td>
-                </tr>
-                <tr id="refreshPartial-@Model.Client.Id-@line.Id">
-                    <td colspan="7">
-                        <partial name="_Refresh" model="new CreditConnectionModel{ClientId= Model.Client.Id, CreditLine= line}" />
-                    </td>
-                </tr>
+                @if(!line.CashCloseId.HasValue)
+                {
+                    <tr id="removePartial-@Model.Client.Id-@line.Id">
+                        <td colspan="7">
+                            <partial name="_Remove" model="new CreditConnectionModel{ClientId= Model.Client.Id, LineId= line.Id}" />
+                        </td>
+                    </tr>
+                    <tr id="refreshPartial-@Model.Client.Id-@line.Id">
+                        <td colspan="7">
+                            <partial name="_Refresh" model="new CreditConnectionModel{ClientId= Model.Client.Id, CreditLine= line}" />
+                        </td>
+                    </tr>
+                }
             }
             <tr id="addPartial-@Model.Client.Id">
                 <td colspan="7">
@@ -83,10 +94,12 @@
                     <button type="button" class="btn" onclick="showPartial('feePartial-@Model.Client.Id')">
                         <span class="material-icons icon icon-primary">post_add</span>
                     </button>
-                    <!-- Clear -->
-                    <button type="button" class="btn" onclick="showPartial('clearPartial-@Model.Client.Id')">
-                        <span class="material-icons icon icon-danger">cancel</span>
-                    </button>
+                    @if(!Model.CreditLines.Any(line => line.CashCloseId.HasValue))
+                    {
+                        <button type="button" class="btn" onclick="showPartial('clearPartial-@Model.Client.Id')" aria-label="Limpiar movimientos">
+                            <span class="material-icons icon icon-danger">cancel</span>
+                        </button>
+                    }
                 </td>
                 <td>Total</td>
                 <td>₡ @Model.CreditSummary.Total</td>

@@ -1,56 +1,52 @@
-﻿@model LaLlamaDelBosque.Models.Schedule
+@model LaLlamaDelBosque.Models.Schedule
 
 @{
-    ViewData["Title"] = "Crear Horario";
+    ViewData["Title"] = "Crear horario";
+    var workers = ViewData["Names"] as IList<Worker> ?? Array.Empty<Worker>();
 }
 
-<h1 class="display-6">@ViewData["Title"]</h1>
-
-<hr />
-<div class="row">
-    <div class="col-md-4">
-        <form asp-action="Create">
-            <div asp-validation-summary="ModelOnly" class="text-danger"></div>
-            <div class="form-group">
-                <select asp-for="Name" class="form-select">
-                    <option selected disabled>Seleccione un nombre</option>
-                    @if (ViewData["Names"] is not null)
-                    {
-                        @foreach (var item in ViewData["Names"] as IList<Worker> ?? new List<Worker>())
+<div class="container py-3">
+    <h1 class="display-6 mb-3">Crear horario</h1>
+    @if(workers.Count == 0)
+    {
+        <p class="alert alert-info">No hay personas disponibles para asignar un horario.</p>
+        <a asp-controller="Worker" asp-action="Index">Administrar colaboradores</a>
+    }
+    else
+    {
+        <form asp-action="Create" method="post" class="card border-0 shadow-sm p-4">
+            <div asp-validation-summary="ModelOnly" class="text-danger" role="alert"></div>
+            <div class="row g-3">
+                <div class="col-md-4">
+                    <label asp-for="WorkerId" class="form-label">Persona</label>
+                    <select asp-for="WorkerId" class="form-select" required>
+                        <option value="">Seleccione una persona</option>
+                        @foreach(var worker in workers)
                         {
-                            <option value="@item.Name">@item.Name</option>
+                            <option value="@worker.Id">@worker.Name</option>
                         }
-                    }
-                </select>
-                <span asp-validation-for="Name" class="text-danger"></span>
+                    </select>
+                    <span asp-validation-for="Name" class="text-danger"></span>
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="CreatedDate" class="form-label">Entrada programada</label>
+                    <input asp-for="CreatedDate" type="datetime-local" asp-format="{0:yyyy-MM-ddTHH:mm}" class="form-control" required />
+                    <span asp-validation-for="CreatedDate" class="text-danger"></span>
+                </div>
+                <div class="col-md-4">
+                    <label asp-for="FinishDate" class="form-label">Salida programada</label>
+                    <input asp-for="FinishDate" type="datetime-local" asp-format="{0:yyyy-MM-ddTHH:mm}" class="form-control" required />
+                    <span asp-validation-for="FinishDate" class="text-danger"></span>
+                </div>
             </div>
-            <div class="form-group">
-                <label class="control-label">Fecha</label>
-                <input type="date" asp-for="CreatedDate" class="form-control"/>
-                <span asp-validation-for="CreatedDate" class="text-danger"></span>
-            </div>
-            <div class="form-group">
-                <label class="control-label">Inicio</label>
-                <input type="time" asp-for="CreatedDate" class="form-control" />
-                <span asp-validation-for="CreatedDate" class="text-danger"></span>
-            </div>
-            <div class="form-group">
-                <label class="control-label">Fin</label>
-                <input type="time" asp-for="FinishDate" class="form-control"/>
-                <span asp-validation-for="FinishDate" class="text-danger"></span>
-            </div>
-            <hr />
-            <div class="form-group">
-                <input type="submit" value="Crear" class="btn btn-primary" />
-                &nbsp;&nbsp;&nbsp;
-                <a asp-action="Index" style="color: var(--dark);">Volver</a>
+            <div class="d-flex gap-2 mt-4">
+                <button class="btn btn-primary" type="submit">Crear horario</button>
+                <a asp-action="Index" class="btn btn-outline-secondary">Volver a horarios</a>
             </div>
         </form>
-    </div>
+    }
 </div>
 
-
-
 @section Scripts {
-    @{await Html.RenderPartialAsync("_ValidationScriptsPartial");}
+    <partial name="_ValidationScriptsPartial" />
 }

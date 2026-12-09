@@ -1,4 +1,6 @@
-﻿using LaLlamaDelBosque.Models;
+﻿using LaLlamaDelBosque.Services;
+using LaLlamaDelBosque.Utils;
+using LaLlamaDelBosque.Models;
 using LaLlamaDelBosque.Interfaces;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -11,7 +13,8 @@ namespace LaLlamaDelBosque.Controllers
 
     public class AwardController: Controller
     {
-        private readonly AwardModel _awards;
+        private AwardModel? _awards;
+        private AwardModel Awards => _awards ??= CashAwardLinks.ReadAwards();
         private readonly IScrapingService _scrapingService;
         private readonly IJsonRepository _repository;
         private readonly TimeProvider _timeProvider;
@@ -21,13 +24,14 @@ namespace LaLlamaDelBosque.Controllers
             _scrapingService = scrapingService;
             _repository = repository;
             _timeProvider = timeProvider;
-            _awards = _repository.Read<AwardModel>("Awards");
         }
 
         // GET: CreditController
-        public ActionResult Index()
+        public ActionResult Index(int? awardId)
         {
-            var award = _awards.Awards.OrderByDescending(x => x.Date).ToList();
+            var award = Awards.Awards.OrderByDescending(x => x.Date).ToList();
+            ViewBag.PaidPrizes = CashAwardLinks.Payments().ToLookup(payment => payment.Prize.AwardKey!);
+            ViewBag.OpenAwardId = awardId;
             var lotteries = GetLotteries();
             ViewBag.AvailableAwardLotteries = award.ToDictionary(x => x.Id, x => GetAvailableAwardLotteries(x, lotteries));
             ViewBag.ScrapingSources = _repository.Read<ScrapingConfiguration>("ScrapingLotteries").Processes
@@ -41,7 +45,7 @@ namespace LaLlamaDelBosque.Controllers
 
         public ActionResult DetailsPdf(int Id)
         {
-            return new ViewAsPdf("_Report", _awards.Awards.FirstOrDefault(a => a.Id == Id))
+            return new ViewAsPdf("_Report", Awards.Awards.FirstOrDefault(a => a.Id == Id))
             {
                 PageSize = Size.A4,
                 FileName = $"Resumen del {_timeProvider.GetLocalNow().Date.ToShortDateString()}.pdf",
@@ -54,21 +58,41 @@ namespace LaLlamaDelBosque.Controllers
         {
 			try
 			{
-				var award = _awards?.Awards?.FirstOrDefault(x => x.Date == _timeProvider.GetLocalNow().Date);
-                if(award == null)
+                var scraped = await _scrapingService.Add();
+                Award award;
+                var gate = CashCreditTransactionAttribute.Gate;
+                await gate.WaitAsync(HttpContext.RequestAborted);
+                try
                 {
-                    award = await _scrapingService.Add();
-                    award.Id = _awards?.Awards?.LastOrDefault()?.Id + 1 ?? 0;
-                    _awards?.Awards.Add(award);
+                    var existing = Awards.Awards.FirstOrDefault(item => item.Date.Date == scraped.Date.Date);
+                    if(existing is null)
+                    {
+                        award = scraped;
+                        award.Id = Awards.Awards.Select(item => item.Id).DefaultIfEmpty(-1).Max() + 1;
+                        var lines = award.AwardLines.ToList();
+                        award.AwardLines.Clear();
+                        foreach(var line in lines)
+                            AddAwardLine(award, line);
+                        Awards.Awards.Add(award);
+                    }
+                    else
+                    {
+                        award = existing;
+                        var linked = CashAwardLinks.Payments().Select(payment => payment.Prize.AwardKey).ToHashSet();
+                        var kept = award.AwardLines.Where(line => linked.Contains(CashAwardLinks.Key(award.Id, line.Order))).ToList();
+                        award.AwardLines = kept;
+                        foreach(var line in scraped.AwardLines)
+                        {
+                            if(!kept.Any(saved => saved.Description.Equals(line.Description, StringComparison.OrdinalIgnoreCase)))
+                                AddAwardLine(award, line);
+                        }
+                    }
+                    SetAwards(Awards);
                 }
-                else
+                finally
                 {
-					award.AwardLines.Clear();
-					var awardLines = (await _scrapingService.Add()).AwardLines;
-					foreach(var awardLine in awardLines)
-						award.AwardLines.Add(awardLine);
+                    gate.Release();
                 }
-				SetAwards(_awards);
 				if(_scrapingService.Warnings.Count > 0)
 				{
 					TempData["WarningMessage"] = $"Se registraron {award.AwardLines.Count} resultados. No se pudieron consultar algunas fuentes: {string.Join(" ", _scrapingService.Warnings)} Los demás resultados sí fueron procesados.";
@@ -89,13 +113,16 @@ namespace LaLlamaDelBosque.Controllers
         // POST: AwardController/Edit/5
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [CashCreditTransaction]
         public ActionResult Edit(int awardId, IFormCollection collection)
         {
             try
             {
-                var award = _awards.Awards.First(x => x.Id == awardId);
+                var award = Awards.Awards.First(x => x.Id == awardId);
                 var line = award.AwardLines.First(l => l.Order == int.Parse(collection["AwardLine.Order"]));
 
+                if(CashAwardLinks.Payments().Any(payment => payment.Prize.AwardKey == CashAwardLinks.Key(awardId, line.Order)))
+                    return LinkedAwardConflict();
                 line.Description = collection["AwardLine.description"];
                 line.Number = collection["AwardLine.number"];
                 line.Busted = int.Parse(collection["AwardLine.busted"]);
@@ -103,7 +130,7 @@ namespace LaLlamaDelBosque.Controllers
                 line.TimesBusted = int.Parse(collection["AwardLine.timesbusted"]);
                 line.TimesAmount = double.Parse(collection["AwardLine.timesamount"]);
                 line.Award = line.Amount * line.TimesAmount + line.Busted * line.TimesBusted;
-                SetAwards(_awards);
+                SetAwards(Awards);
                 return RedirectToAction(nameof(Index));
             }
             catch(Exception ex)
@@ -115,13 +142,17 @@ namespace LaLlamaDelBosque.Controllers
         // POST: AwardController/Delete/5
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [CashCreditTransaction]
         public ActionResult Delete(string id)
         {
             try
             {
-                var award = _awards.Awards.First(x => x.Id == int.Parse(id));
-                _awards.Awards.Remove(award);
-                SetAwards(_awards);
+                var award = Awards.Awards.First(x => x.Id == int.Parse(id));
+                var keys = award.AwardLines.Select(line => CashAwardLinks.Key(award.Id, line.Order)).ToHashSet();
+                if(CashAwardLinks.Payments().Any(payment => keys.Contains(payment.Prize.AwardKey!)))
+                    return LinkedAwardConflict();
+                Awards.Awards.Remove(award);
+                SetAwards(Awards);
                 return RedirectToAction(nameof(Index));
             }
             catch(Exception ex)
@@ -133,12 +164,15 @@ namespace LaLlamaDelBosque.Controllers
         // POST: AwardController/Delete
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [CashCreditTransaction]
         public ActionResult DeleteAll()
         {
             try
             {
-                _awards.Awards.Clear();
-                SetAwards(_awards);
+                if(CashAwardLinks.Payments().Any())
+                    return LinkedAwardConflict();
+                Awards.Awards.Clear();
+                SetAwards(Awards);
                 return RedirectToAction(nameof(Index));
             }
             catch(Exception ex)
@@ -150,11 +184,12 @@ namespace LaLlamaDelBosque.Controllers
         // POST: AwardController/Add
         [HttpPost]
         [ValidateAntiForgeryToken]
+        [CashCreditTransaction]
         public ActionResult Add(int awardId, IFormCollection collection)
         {
             try
             {
-                var award = _awards.Awards.FirstOrDefault(x => x.Id == awardId);
+                var award = Awards.Awards.FirstOrDefault(x => x.Id == awardId);
                 var selectedDescription = collection["AwardLine.Description"].FirstOrDefault() ?? collection["AwardLine.description"].FirstOrDefault() ?? string.Empty;
                 var selectedLottery = GetLotteries().FirstOrDefault(x => x.Name.Equals(selectedDescription, StringComparison.OrdinalIgnoreCase));
 
@@ -171,9 +206,9 @@ namespace LaLlamaDelBosque.Controllers
                         TimesAmount = double.Parse(collection["AwardLine.timesamount"]),
                         Award = double.Parse(collection["AwardLine.amount"]) * double.Parse(collection["AwardLine.timesamount"]) + double.Parse(collection["AwardLine.busted"]) * double.Parse(collection["AwardLine.timesbusted"]),
                     };
-                    award?.AwardLines.Add(awardLine);
+                    AddAwardLine(award, awardLine);
 
-                    SetAwards(_awards);
+                    SetAwards(Awards);
                 }
                 return RedirectToAction(nameof(Index));
             }
@@ -217,10 +252,19 @@ namespace LaLlamaDelBosque.Controllers
             return lottery.Hour <= now.TimeOfDay;
         }
 
-        private void SetAwards(AwardModel? awards)
+        private static void AddAwardLine(Award award, AwardLine line)
         {
-            if(awards != null)
-                _repository.Write("Awards", awards);
+            if(award.AwardLines.Any(item => item.Order == line.Order))
+                line.Order = award.AwardLines.Max(item => item.Order) + 1;
+            award.AwardLines.Add(line);
         }
+
+        private ActionResult LinkedAwardConflict()
+        {
+            TempData["LinkedAwardError"] = "Este resultado tiene pagos en Caja. Quite el vínculo desde el cierre antes de modificarlo o eliminarlo.";
+            return RedirectToAction(nameof(Index));
+        }
+
+        private static void SetAwards(AwardModel awards) => JsonFile.WriteAtomically("Awards", awards);
     }
 }
