@@ -40,8 +40,11 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         ViewBag.DailyClosings = Cash.CashClosings.Where(close => close.ShiftDate.Date == date)
             .OrderBy(close => close.ClosedAt).ToList();
         ViewBag.PendingExits = Cash.PendingShiftExits;
+        ViewBag.Editable = Schedules.Schedules.Where(CanEdit).Select(schedule => schedule.Id).ToHashSet();
         ViewBag.DayNotes = (Cash.Notes ?? JsonFile.ReadOrDefault("Notes", new NoteModel()).Notes)
             .Where(note => note.ShiftDate.Date == date).ToList();
+        ViewBag.DayPrizeDrafts = Schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == date)
+            .SelectMany(schedule => Cash.ShiftPrizes.GetValueOrDefault(schedule.Id) ?? []).Sum(prize => prize.CashPaid);
         ViewBag.DayProviderDrafts = Schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == date)
             .SelectMany(schedule => Cash.ShiftProviders.GetValueOrDefault(schedule.Id) ?? [])
             .Concat(Cash.PendingProviders.GetValueOrDefault(date.ToString("yyyy-MM-dd")) ?? []).ToList();
@@ -57,7 +60,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         if(id.HasValue && existing is null)
             return NotFound();
         if(existing is not null && !CanEdit(existing))
-            return Conflict("El horario ya tiene una salida registrada.");
+            return Conflict("El horario ya tiene una salida o movimientos de caja registrados.");
         date = existing?.CreatedDate.Date ?? date;
         if(!ModelState.IsValid || !ValidDate(date))
             return BadRequest("La fecha seleccionada no es válida.");
@@ -71,7 +74,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         if(id.HasValue && existing is null)
             return NotFound();
         if(existing is not null && !CanEdit(existing))
-            return Conflict("El horario ya tiene una salida registrada.");
+            return Conflict("El horario ya tiene una salida o movimientos de caja registrados.");
         var date = existing?.CreatedDate.Date ?? shiftDate.Date;
         if(!ValidDate(date))
             return BadRequest("La fecha seleccionada no es válida.");
@@ -157,7 +160,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         if(schedule is null)
             return NotFound();
         if(!CanEdit(schedule))
-            return Conflict("El horario ya tiene una salida registrada.");
+            return Conflict("El horario ya tiene una salida o movimientos de caja registrados.");
         Schedules.Schedules.Remove(schedule);
         SaveSchedules();
         return Day(schedule.CreatedDate);
@@ -170,7 +173,10 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
     }
 
     private bool CanEdit(Schedule schedule) => !schedule.IsCompleted && !Cash.PendingShiftExits.ContainsKey(schedule.Id)
-        && !Cash.CashClosings.Any(close => close.ScheduleId == schedule.Id);
+        && !Cash.CashClosings.Any(close => close.ScheduleId == schedule.Id)
+        && !(Cash.Notes?.Any(note => note.ScheduleId == schedule.Id) ?? false)
+        && !(Cash.ShiftProviders.GetValueOrDefault(schedule.Id)?.Count > 0)
+        && !(Cash.ShiftPrizes.GetValueOrDefault(schedule.Id)?.Count > 0);
 
     private bool Overlaps(Schedule candidate, int? except = null) => Schedules.Schedules.Any(schedule => schedule.Id != except
         && (schedule.WorkerId == candidate.WorkerId || (!schedule.WorkerId.HasValue && schedule.Name == candidate.Name))

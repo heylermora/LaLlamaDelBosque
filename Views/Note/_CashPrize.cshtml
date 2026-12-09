@@ -6,16 +6,13 @@
     var accounts = ViewBag.CreditAccounts as List<PrizeCreditOption> ?? new();
     var selectedAccount = accounts.FirstOrDefault(account => account.Id == Model.ClientId);
     var balance = selectedAccount?.Balance;
-    var historical = ViewBag.HistoricalPrizes as List<CashPrize> ?? new();
-    var historicalIndex = selectedAccount is null && (Model.ClientId.HasValue || !string.IsNullOrWhiteSpace(Model.Name))
-        ? historical.FindIndex(prize => prize.ClientId == Model.ClientId && prize.Name == Model.Name && prize.AwardKey == Model.AwardKey)
-        : -1;
+
 }
 <tr class="cash-entry">
     <td>
         <label class="form-label w-100">Resultado de Premios
-        <select name="prizeAwards" class="form-select" aria-label="Resultado de Premios" required="@(Model.AwardKey is not null)">
-            <option value="">@(Model.AwardKey is null ? "Pago anterior sin vínculo" : "Seleccione un resultado")</option>
+        <select name="prizeAwards" class="form-select" aria-label="Resultado de Premios" required>
+            <option value="">Seleccione un resultado</option>
             @foreach(var award in awards)
             {
                 var available = Math.Max(0, Math.Round(award.Total - other.GetValueOrDefault(award.Key), 2));
@@ -34,10 +31,6 @@
         <label class="form-label w-100">Cliente (opcional)
         <select name="prizeClients" class="form-select" aria-label="Cliente del premio, opcional">
             <option value="">Sin cliente identificado</option>
-            @if(historicalIndex >= 0)
-            {
-                <option value="historical:@historicalIndex" selected>@Model.Name (registro histórico)</option>
-            }
             @foreach(var account in accounts)
             {
                 <option value="@account.Id" selected="@(Model.ClientId == account.Id)"

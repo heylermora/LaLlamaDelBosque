@@ -78,7 +78,7 @@ namespace LaLlamaDelBosque.Controllers
                     else
                     {
                         award = existing;
-                        var linked = CashAwardLinks.Payments().Select(payment => payment.Prize.AwardKey).ToHashSet();
+                        var linked = CashAwardLinks.LinkedKeys();
                         var kept = award.AwardLines.Where(line => linked.Contains(CashAwardLinks.Key(award.Id, line.Order))).ToList();
                         award.AwardLines = kept;
                         foreach(var line in scraped.AwardLines)
@@ -121,7 +121,7 @@ namespace LaLlamaDelBosque.Controllers
                 var award = Awards.Awards.First(x => x.Id == awardId);
                 var line = award.AwardLines.First(l => l.Order == int.Parse(collection["AwardLine.Order"]));
 
-                if(CashAwardLinks.Payments().Any(payment => payment.Prize.AwardKey == CashAwardLinks.Key(awardId, line.Order)))
+                if(CashAwardLinks.LinkedKeys().Contains(CashAwardLinks.Key(awardId, line.Order)))
                     return LinkedAwardConflict();
                 line.Description = collection["AwardLine.description"];
                 line.Number = collection["AwardLine.number"];
@@ -149,7 +149,7 @@ namespace LaLlamaDelBosque.Controllers
             {
                 var award = Awards.Awards.First(x => x.Id == int.Parse(id));
                 var keys = award.AwardLines.Select(line => CashAwardLinks.Key(award.Id, line.Order)).ToHashSet();
-                if(CashAwardLinks.Payments().Any(payment => keys.Contains(payment.Prize.AwardKey!)))
+                if(CashAwardLinks.LinkedKeys().Overlaps(keys))
                     return LinkedAwardConflict();
                 Awards.Awards.Remove(award);
                 SetAwards(Awards);
@@ -169,7 +169,7 @@ namespace LaLlamaDelBosque.Controllers
         {
             try
             {
-                if(CashAwardLinks.Payments().Any())
+                if(CashAwardLinks.LinkedKeys().Count > 0)
                     return LinkedAwardConflict();
                 Awards.Awards.Clear();
                 SetAwards(Awards);

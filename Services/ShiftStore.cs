@@ -9,8 +9,11 @@ public static class ShiftStore
 
     public static bool TryExit(Schedule schedule, TimeOnly time, DateTime now, out DateTime exit)
     {
-        exit = schedule.FinishDate.Date + time.ToTimeSpan();
-        return exit > schedule.CreatedDate && exit <= now;
+        var start = schedule.CreatedDate;
+        var sameDayExit = start.Date + time.ToTimeSpan();
+        exit = schedule.FinishDate.Date > start.Date && sameDayExit < start
+            ? sameDayExit.AddDays(1) : sameDayExit;
+        return exit > start && exit <= now;
     }
 
     public static int? WorkerId(Schedule schedule, IEnumerable<Worker> workers) =>

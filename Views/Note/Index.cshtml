@@ -1,310 +1,139 @@
-@model IEnumerable<LaLlamaDelBosque.Models.Note>
+@model CashRegisterClose
 @using LaLlamaDelBosque.Utils
 @using System.Globalization
+
 @{
-    ViewData["Title"] = "Caja";
-    var selectedDate = ViewBag.ShiftDate as string ?? DateTime.Today.ToString("yyyy-MM-dd");
-    var date = DateTime.TryParse(selectedDate, out var parsed) ? parsed : DateTime.Today;
-    var payments = Model.ToList();
-    var sinpes = payments.Where(x => x.PaymentMethod == NotePaymentMethod.SINPE).ToList();
-    var cards = payments.Where(x => x.PaymentMethod == NotePaymentMethod.Tarjeta).ToList();
-    var cashClose = ViewBag.CashClose as CashRegisterClose ?? new CashRegisterClose { ShiftDate = date };
-    var prizes = cashClose.Prizes ?? (cashClose.PrizePayments > 0
-        ? new List<CashPrize> { new() { Name = "Total histórico", CashPaid = cashClose.PrizePayments } }
-        : new List<CashPrize>());
-    var dailyClosings = ViewBag.DailyClosings as List<CashRegisterClose> ?? new List<CashRegisterClose>();
-    int? selectedCloseId = ViewBag.SelectedCloseId as int?;
-    var submitted = ViewBag.SubmittedForm as Microsoft.AspNetCore.Http.IFormCollection;
-    var revision = (string)ViewBag.Revision;
-    var hasUnsaved = ViewBag.Error is not null || (submitted is not null
-        && (cashClose.ClosedBy.Length > 0 || cashClose.Providers.Count > 0 || cashClose.Prizes?.Count > 0
-            || new[] { "initialCash", "cashReceived", "finalCash", "providerInitialCash", "providerFinalCash",
-                "countedCash", "cashRemoved" }
-                .Any(field => submitted[field] != "0" && !string.IsNullOrEmpty(submitted[field]))));
-    var searchText = ViewData["SearchText"] as string;
-    var paymentMethod = ViewData["PaymentMethod"] as NotePaymentMethod?;
-    var filtered = !string.IsNullOrWhiteSpace(searchText) || paymentMethod.HasValue;
+    ViewData["Title"] = "Cierre de caja";
+    var date = Model.ShiftDate.ToString("yyyy-MM-dd");
+    var shiftId = (int)ViewBag.ScheduleId;
+    var payments = (List<Note>)ViewBag.Payments;
     var pending = payments.Count(payment => !payment.IsVerified);
-    var sinpeTotal = sinpes.Sum(payment => payment.Value);
-    var cardTotal = cards.Sum(payment => payment.Value);
-    var awardOptions = ViewBag.AwardOptions as List<LaLlamaDelBosque.Services.CashAwardOption> ?? new();
-    var collaborators = ViewBag.Collaborators as IReadOnlyList<Worker> ?? Array.Empty<Worker>();
-    var pendingWorker = ViewBag.PendingWorkerId as int?;
-    var scheduleId = ViewBag.ScheduleId as int?;
-    var initialStep = ViewBag.ErrorStep as int? ?? 0;
-    var responsibleChoice = pendingWorker?.ToString() ?? (ViewBag.RecordedResponsible is string ? "historical" : "");
+    var workers = (List<Worker>)ViewBag.Collaborators;
+    var submitted = ViewBag.SubmittedForm as Microsoft.AspNetCore.Http.IFormCollection;
+    var cashOut = Model.ProviderPaidFromCash + (Model.Prizes?.Sum(prize => prize.FromMainCash) ?? 0);
+    var fundOut = Model.Providers.Sum(payment => payment.FromProviderFund) + (Model.Prizes?.Sum(prize => prize.FromProviderFund) ?? 0);
 }
 
 <div class="container operations-page py-3">
-    <a class="cash-back-link" asp-controller="Schedule" asp-action="Turn" asp-route-shiftDate="@selectedDate" asp-fragment="day-shifts">
-        <span class="material-icons" aria-hidden="true">arrow_back</span> Volver al calendario
+    <a class="cash-back-link" asp-controller="Schedule" asp-action="Turn" asp-route-shiftDate="@date" asp-fragment="day-shifts">
+        <span class="material-icons" aria-hidden="true">arrow_back</span> Volver al turno
     </a>
+
     <header class="d-flex flex-wrap justify-content-between align-items-center gap-3 my-3">
-        <div><h1 class="display-6 mb-1">Caja del turno</h1><p class="text-muted mb-0">@ViewBag.PendingWorkerName</p></div>
+        <div>
+            <h1 class="display-6 mb-1">Cierre de caja</h1>
+            <p class="text-muted mb-0">@ViewBag.PendingWorkerName · salida @(((DateTime)ViewBag.PendingExit).ToString("dd/MM HH:mm"))</p>
+        </div>
         <div><label for="cash-day" class="form-label small mb-1">Fecha del turno</label>
-            <input id="cash-day" type="date" class="form-control" value="@selectedDate" readonly />
+            <input id="cash-day" type="date" class="form-control" value="@date" readonly />
         </div>
     </header>
-    <nav class="cash-steps mb-4" aria-label="Pasos del cierre">
-        <ol>
-            <li><button type="button" data-cash-step="0" aria-current="step"><span class="material-icons" aria-hidden="true">payments</span><span>Cobros</span></button></li>
-            <li><button type="button" data-cash-step="1"><span class="material-icons" aria-hidden="true">receipt_long</span><span>Salidas</span></button></li>
-            <li><button type="button" data-cash-step="2"><span class="material-icons" aria-hidden="true">task_alt</span><span>Cuadre y cierre</span></button></li>
-        </ol>
-    </nav>
 
-    @if(ViewBag.PendingExit is DateTime exit)
+    @if(TempData["CashSwitchError"] is string switchError) { <p class="alert alert-danger" role="alert">@switchError</p> }
+    @if(ViewBag.Error is string error) { <p class="alert alert-danger" role="alert">@error</p> }
+
+    @if(workers.Count > 0)
     {
-        <p class="alert alert-info">Turno de @ViewBag.PendingWorkerName · salida @exit.ToString("dd/MM HH:mm"). Se finaliza al guardar este cierre.</p>
+        <details class="mb-3">
+            <summary>Cambiar de turno</summary>
+            <form asp-action="SwitchShift" method="post" class="d-flex flex-wrap align-items-end gap-2 mt-2">
+                <input type="hidden" name="shiftDate" value="@date" />
+                <input type="hidden" name="scheduleId" value="@shiftId" />
+                <div><label for="other-worker" class="form-label">Responsable del otro turno</label>
+                    <select id="other-worker" name="closedBy" class="form-select" required>
+                        <option value="">Seleccione una persona</option>
+                        @foreach(var worker in workers) { <option value="@worker.Id">@worker.Name</option> }
+                    </select>
+                </div>
+                <button type="submit" class="btn btn-outline-primary">Abrir su caja</button>
+            </form>
+        </details>
     }
 
-    @if(TempData["CashSwitchError"] is string switchError) { <div class="alert alert-danger" role="alert">@switchError</div> }
-    @if(ViewBag.Error is string error) { <div class="alert alert-danger" role="alert">@error</div> }
-    @if(TempData["SuccessMessage"] is string success) { <div class="alert alert-success">@success</div> }
-
-    <form asp-action="SaveCashClose" method="post" id="cash-form" data-initial-step="@initialStep" data-save-sinpe="@Url.Action("SaveSinpe")" data-save-provider="@Url.Action("SaveProvider")" data-unsaved="@(hasUnsaved ? "true" : "false")" data-historical-bank-deposit="@cashClose.BankDeposit.ToString(CultureInfo.InvariantCulture)">
-        <p id="cash-unsaved" role="status" class="alert alert-warning py-2" hidden="@(!hasUnsaved)">Hay cambios sin guardar.</p>
-        <input type="hidden" name="shiftDate" value="@selectedDate" />
-        <input type="hidden" name="closeId" value="@selectedCloseId" />
-        <input type="hidden" name="scheduleId" value="@scheduleId" />
-        <input type="hidden" name="revision" value="@revision" />
-        <input type="hidden" name="paymentRows" value="present" />
-        <section id="cash-payments" data-step-panel="0" hidden="@(initialStep != 0)" class="card border-0 shadow-sm mb-4" aria-labelledby="cash-payments-heading">
-        <div class="card-header bg-white border-0 pt-4 px-4">
-            <h2 class="h5 mb-1" id="cash-payments-heading">Comprobar cobros</h2>
-            <p class="text-muted small mb-0">Guarde cada SINPE cuando lo reciba y confirme el total del datáfono al cerrar.</p>
+    <section class="card card-body mb-4" aria-labelledby="cash-recorded">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2">
+            <h2 id="cash-recorded" class="h5 mb-0">Movimientos registrados</h2>
+            <a class="btn btn-sm btn-outline-primary" asp-action="Movements" asp-route-shiftDate="@date" asp-route-scheduleId="@shiftId">Revisar movimientos</a>
         </div>
-        <div class="card-body px-4">
-            @if(filtered)
-            {
-                <p class="alert alert-info">Está viendo una lista filtrada. El resumen incluye todos los movimientos.
-                    <a asp-action="Index" asp-route-shiftDate="@selectedDate" asp-route-scheduleId="@scheduleId">Mostrar todos</a>
-                </p>
-            }
-            <section class="mb-4" aria-labelledby="sinpe-heading">
-                <datalist id="sinpe-customers">
-                    @foreach(var account in (IEnumerable<PrizeCreditOption>)ViewBag.CreditAccounts)
-                    {
-                        <option value="@account.Name" data-id="@account.Id" data-balance="@account.Balance.ToString(CultureInfo.InvariantCulture)">Cuenta #@account.Id</option>
-                    }
-                </datalist>
-                <h3 id="sinpe-heading" class="h6">SINPE <span class="badge text-bg-primary" id="sinpe-count">@sinpes.Count</span></h3>
-                @{
-                    var setup = (Key: "sinpe", Rows: sinpes);
-                }
-                        <div class="table-responsive"><table class="table align-middle operation-table cash-sinpe-table mb-2"><thead><tr><th>Cliente</th><th>Referencia</th><th class="money-column">Monto</th><th class="check-column">Comprobado</th><th class="action-column">Estado y acciones</th></tr></thead><tbody id="@setup.Key-rows">
-                        @for(var row = 0; row < setup.Rows.Count; row++)
-                        {
-                            var item = setup.Rows[row];
-                            var key = item.Id > 0 ? item.Id.ToString() : $"new-{setup.Key}-{row}";
-                            var label = setup.Key == "sinpe" ? "SINPE" : "Tarjeta";
-                            var rawAmounts = submitted?[setup.Key + "Amounts"];
-                            var amount = rawAmounts.HasValue && row < rawAmounts.Value.Count
-                                ? rawAmounts.Value[row] : item.Value.ToString(CultureInfo.InvariantCulture);
-                            var hidden = (!string.IsNullOrWhiteSpace(searchText) && !item.Title.Contains(searchText, StringComparison.OrdinalIgnoreCase) && !item.CustomerName.Contains(searchText, StringComparison.OrdinalIgnoreCase))
-                                || (paymentMethod.HasValue && item.PaymentMethod != paymentMethod);
-                            <tr id="@(item.Id > 0 ? $"sinpe-{item.Id}" : null)" class="cash-entry @(item.Id > 0 ? "is-saved" : "") @(item.CreditClientId.HasValue ? "is-credited" : "")" hidden="@hidden">
-                                <td>
-                                    <input type="hidden" name="@(setup.Key)Ids" value="@key" />
-                                    <input class="form-control" name="sinpeCustomers" value="@item.CustomerName" list="sinpe-customers" aria-label="Cliente SINPE, fila @(row + 1)" readonly="@item.CreditClientId.HasValue" />
-                                </td>
-                                <td><input class="form-control" name="@(setup.Key)Titles" value="@item.Title" aria-label="Referencia @label, fila @(row + 1)" readonly="@item.CreditClientId.HasValue" />
-                                </td>
-                                <td><input class="form-control money-input" name="@(setup.Key)Amounts" value="@amount" aria-label="Monto @label, fila @(row + 1)" inputmode="decimal" min="0" type="number" step="0.01" required readonly="@item.CreditClientId.HasValue" /></td>
-                                <td class="text-center"><input class="form-check-input" name="@(setup.Key)Verified" value="@key" aria-label="Comprobar pago @label, fila @(row + 1)" type="checkbox" checked="@item.IsVerified" /></td>
-                                <td class="cash-row-actions">
-                                    @if(!selectedCloseId.HasValue && !item.CreditClientId.HasValue)
-                                    { <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Sinpe">Guardar SINPE</button> }
-                                    @if(!item.CreditClientId.HasValue)
-                                    { <button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar pago @label, fila @(row + 1)">Quitar</button> }
-                                    <p class="small mb-0 entry-status" role="status">@(item.CreditClientId.HasValue ? "Abonado a Créditos" : item.Id > 0 ? "Guardado" : "Sin guardar")</p>
-                                </td>
-                            </tr>
-                        }
-                        </tbody><tfoot><tr><td colspan="2" class="fw-bold">Total</td><td class="fw-bold tab-total" id="@setup.Key-total">@setup.Rows.Sum(payment => payment.Value).ToCRC()</td><td colspan="2"></td></tr></tfoot></table></div>
-                        <button type="button" class="btn btn-outline-primary add-payment" data-prefix="@setup.Key"><span class="material-icons align-middle">add</span> Agregar SINPE</button>
-            </section>
-            <section class="border-top pt-3" aria-labelledby="card-heading" hidden="@(paymentMethod == NotePaymentMethod.SINPE)">
-                <h3 id="card-heading" class="h6">Tarjeta</h3>
-                <div class="row align-items-end g-2">
-                    <div class="col-sm-6">
-                        <label class="form-label" for="cardTotal">Total del datáfono</label>
-                        <input class="form-control" type="number" min="0" step="0.01" inputmode="decimal" id="cardTotal" name="cardTotal"
-                               value="@(submitted is null ? cardTotal.ToString(CultureInfo.InvariantCulture) : submitted["cardTotal"].ToString())" required />
-                    </div>
-                    <div class="col-sm-6 form-check">
-                        <input class="form-check-input ms-0 me-2" type="checkbox" id="cardVerified" name="cardVerified" value="yes"
-                               checked="@(submitted is null ? cards.Any() && cards.All(card => card.IsVerified) : submitted["cardVerified"] == "yes")" />
-                        <label class="form-check-label" for="cardVerified">Total de tarjeta comprobado</label>
-                    </div>
-                </div>
-                @if(cards.Count > 1)
-                {
-                    <details class="mt-2">
-                        <summary>Ver transacciones de tarjeta registradas anteriormente</summary>
-                        <ul class="mb-0">
-                            @foreach(var card in cards) { <li>@card.Title · @card.Value.ToCRC()</li> }
-                        </ul>
-                    </details>
-                }
-            </section>
-        </div>
-        @if(!selectedCloseId.HasValue)
+        @if(pending > 0)
         {
-            <div class="card-footer bg-white border-0 px-4 pb-4 d-flex flex-wrap align-items-center justify-content-between gap-2">
-                <span class="text-muted small">Para abonar a un cliente, use Guardar SINPE en su fila.</span>
-                <div class="d-flex flex-wrap gap-2">
-                    <button class="btn btn-outline-primary" type="submit" asp-action="SavePayments" formnovalidate>Guardar cobros</button>
-                    <button class="btn btn-primary" type="button" data-cash-step="1">Continuar a salidas</button>
-                </div>
-            </div>
+            <p class="alert alert-warning my-3" role="status">Cobros pendientes de comprobar: @pending.</p>
         }
-        </section>
-
-        <section id="cash-expenses" data-step-panel="1" hidden="@(initialStep != 1)" class="card border-0 shadow-sm mb-4" aria-labelledby="cash-expenses-heading">
-            <div class="card-body p-4">
-                <div class="d-flex align-items-center gap-2 mb-1">
-                    <h2 class="h5 mb-0" id="cash-expenses-heading">Registrar salidas</h2>
-                    <details class="cash-help"><summary aria-label="Cómo repartir un pago"><span class="material-icons" aria-hidden="true">info_outline</span></summary>
-                        <p>Empiece por el fondo de proveedores. Añada otro fondo si parte del efectivo salió de allí.</p>
-                    </details>
-                </div>
-                <p class="text-muted small mb-4">Agregue los pagos a proveedores y premios del turno, si los hubo.</p>
-                <section class="mb-4" aria-labelledby="providers-heading">
-                    <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
-                        <div><h3 id="providers-heading" class="h6 mb-1">Pagos a proveedores</h3>
-                            <p class="text-muted small mb-0">Ingrese el monto que salió de cada fondo y guarde el pago cuando ocurra.</p>
-                        </div>
-                        <button type="button" class="btn btn-sm btn-outline-primary" id="add-provider">Agregar pago a proveedor</button>
-                    </div>
-                    <div class="cash-optional-table"><table class="table align-middle cash-entries">
-
-                        <tbody id="provider-rows">
-                        @foreach(var provider in cashClose.Providers) { <partial name="_ProviderPayment" model="provider" /> }
-                        </tbody>
-                    </table></div>
-                    <template id="provider-row-template"><partial name="_ProviderPayment" model="new ProviderExpense()" /></template>
-                </section>
-                <section class="mt-4" aria-labelledby="prizes-heading">
-                    <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
-                        <div><h3 id="prizes-heading" class="h6 mb-1">Premios pagados</h3>
-                            <p class="text-muted small mb-0">Seleccione el resultado y registre el efectivo por fondo. El rebajo de deuda se indica aparte.</p>
-                        </div>
-                        <div class="d-flex gap-2 align-items-start">
-                            <a asp-controller="Award" asp-action="Index" class="btn btn-sm btn-outline-secondary">Consultar Premios</a>
-                            <button type="button" class="btn btn-sm btn-outline-primary" id="add-prize" disabled="@(awardOptions.Count == 0)">Agregar premio</button>
-                        </div>
-                    </div>
-                    @if(awardOptions.Count == 0) { <p class="text-muted small">Registre el resultado en Premios para poder vincular un pago.</p> }
-                    <div class="cash-optional-table"><table class="table align-middle cash-entries">
-
-                        <tbody id="prize-rows">
-                        @foreach(var prize in prizes) { <partial name="_CashPrize" model="prize" /> }
-                        </tbody>
-                    </table></div>
-                    <template id="prize-row-template"><partial name="_CashPrize" model="new CashPrize { AwardKey = string.Empty }" /></template>
-                </section>
-            </div>
-            <div class="card-footer bg-white border-0 d-flex justify-content-between flex-wrap gap-2 px-4 pb-4">
-                <button type="button" class="btn btn-outline-secondary" data-cash-step="0">Volver a cobros</button>
-                <button type="button" class="btn btn-primary" data-cash-step="2">Continuar al cuadre</button>
-            </div>
-        </section>
-
-        <section id="cash-count" data-step-panel="2" hidden="@(initialStep != 2)" class="card border-0 shadow-sm mb-4" aria-labelledby="cash-count-heading">
-        <div class="card-body p-4">
-            <div class="d-flex align-items-center gap-2 mb-1">
-                <h2 class="h5 mb-0" id="cash-count-heading">Cuadre y cierre</h2>
-                <details class="cash-help"><summary aria-label="Cómo contar y separar el efectivo"><span class="material-icons" aria-hidden="true">info_outline</span></summary>
-                    <p>Sume el efectivo que queda en caja y el que se guarda aparte. Debe coincidir con el total contado.</p>
-                </details>
-            </div>
-            <p class="text-muted mb-3">Cuente el efectivo antes de separar el fondo del siguiente turno.</p>
-            <div class="row g-4"><div class="col-xl-7"><div class="row g-3">
-                <div class="col-12">
-                    <label class="form-label fw-semibold" for="closedBy">Responsable del cierre</label>
-                    <select class="form-select" id="closedBy" name="closedBy" data-original="@responsibleChoice" required>
-                        <option value="">Seleccione una persona</option>
-                        @if(ViewBag.RecordedResponsible is string recorded && !string.IsNullOrWhiteSpace(recorded))
-                        {
-                            <option value="historical" selected="@(responsibleChoice == "historical")">Conservar responsable registrado: @recorded</option>
-                        }
-                        @foreach(var worker in collaborators)
-                        {
-                            <option value="@worker.Id" selected="@(responsibleChoice == worker.Id.ToString())">@worker.Name</option>
-                        }
-                    </select>
-                    <button type="submit" class="btn btn-sm btn-outline-secondary mt-2" asp-action="SwitchShift" formnovalidate id="switch-shift" hidden>Abrir caja del otro turno</button>
-                    <p class="form-text mb-0">Si cambia la persona, abra la caja de su turno. Cada turno conserva sus propios cobros.</p>
-                </div>
-                @foreach(var field in new[] {
-                    ("initialCash", "Caja inicial", (double?)cashClose.InitialCash),
-                    ("cashReceived", "Efectivo recibido", cashClose.CashReceived),
-                    ("countedCash", "Efectivo total contado", cashClose.CountedCash ?? (selectedCloseId.HasValue ? cashClose.FinalCash : (double?)null)),
-                    ("finalCash", "Efectivo que queda en caja", cashClose.FinalCash),
-                    ("cashRemoved", "Efectivo que se deja aparte", cashClose.CashRemoved),
-                    ("providerInitialCash", "Fondo inicial de proveedores", cashClose.ProviderInitialCash),
-                    ("providerFinalCash", "Fondo de proveedores contado", cashClose.ProviderFinalCash)
-                })
+        <div class="row row-cols-2 row-cols-md-4 g-3 my-1">
+            <div><small>SINPE</small><strong class="d-block">@payments.Where(payment => payment.PaymentMethod == NotePaymentMethod.SINPE).Sum(payment => payment.Value).ToCRC()</strong></div>
+            <div><small>Tarjeta</small><strong class="d-block">@payments.Where(payment => payment.PaymentMethod == NotePaymentMethod.Tarjeta).Sum(payment => payment.Value).ToCRC()</strong></div>
+            <div><small>Proveedores</small><strong class="d-block">@Model.ProviderTotal.ToCRC()</strong></div>
+            <div><small>Premios en efectivo</small><strong class="d-block">@Model.PrizePayments.ToCRC()</strong></div>
+        </div>
+        <details class="mt-2">
+            <summary>Ver detalle y fondos</summary>
+            <ul class="my-2">
+                @foreach(var payment in payments)
                 {
-                    <div class="col-md-4">
-                        <label for="@field.Item1" class="form-label small fw-semibold">@field.Item2</label>
-                        <input id="@field.Item1" name="@field.Item1" class="form-control close-money" type="number" min="0" step="0.01"
-                               required="@(field.Item1 == "countedCash")"
-                               value="@(submitted is null ? field.Item3?.ToString(CultureInfo.InvariantCulture) : submitted[field.Item1].ToString())" />
-                        @if(field.Item1 == "countedCash") { <small class="form-text">Cuente todo el efectivo de caja antes de separar el fondo.</small> }
-                        @if(field.Item1 == "finalCash") { <small class="form-text">Referencia para el próximo turno: alrededor de ₡40.000.</small> }
-                        @if(field.Item1 == "cashRemoved") { <small class="form-text">Sume lo que queda en caja y lo que se separó. Debe coincidir con el total contado.</small> }
-                    </div>
+                    <li>@payment.PaymentMethod · @payment.CustomerName @payment.Title · @payment.Value.ToCRC() @(!payment.IsVerified ? "· Por comprobar" : "")</li>
                 }
-            </div>
-            </div>
-            <aside class="col-xl-5">
-                <div class="summary-panel rounded-3 p-3">
-                    <h3 class="h6 mb-1">Cuadre del turno</h3>
-                    @if(cashClose.BankDeposit > 0)
-                    {
-                        <p class="small text-muted mb-2">Este cierre conserva una salida bancaria histórica de @cashClose.BankDeposit.ToCRC() en su cuadre.</p>
-                    }
-                    <div class="summary-line"><span>Efectivo esperado</span><strong id="summary-expected">@cashClose.ExpectedCash.ToCRC()</strong></div>
-                    <div class="summary-line"><span>Diferencia del conteo</span><strong id="summary-difference">@cashClose.Difference.ToCRC()</strong></div>
-                    <div class="summary-line"><span>Diferencia al repartir caja</span><strong id="summary-allocation">@cashClose.AllocationDifference.ToCRC()</strong></div>
-                    <div class="summary-line"><span>Diferencia del fondo de proveedores</span><strong id="summary-provider-difference">@cashClose.ProviderDifference.ToCRC()</strong></div>
-                    <details class="mt-2 border-top pt-2">
-                        <summary class="fw-semibold">Ver desglose de movimientos</summary>
-                        <div class="summary-line"><span>Total SINPE</span><strong id="summary-sinpe">@sinpeTotal.ToCRC()</strong></div>
-                        <div class="summary-line"><span>Total Tarjeta</span><strong id="summary-card">@cardTotal.ToCRC()</strong></div>
-                        <div class="summary-line"><span>Premios pagados en efectivo</span><strong id="summary-prizes">@cashClose.PrizePayments.ToCRC()</strong></div>
-                        <div class="summary-line"><span>Cuentas por cobrar @(selectedCloseId.HasValue ? "al cierre" : "(saldo actual)")</span><strong>@cashClose.AccountsReceivable.ToCRC()</strong></div>
-                        <div class="summary-line"><span>Pagos a proveedores</span><strong id="summary-providers">@cashClose.ProviderTotal.ToCRC()</strong></div>
-                        <div class="summary-line"><span>Pagado por fondos externos</span><strong id="summary-external">@cashClose.ProviderPaidExternally.ToCRC()</strong></div>
-                        <div class="summary-line"><span>Fondo de proveedores esperado</span><strong id="summary-provider-expected">@cashClose.ExpectedProviderCash.ToCRC()</strong></div>
-                    </details>
+                @foreach(var payment in Model.Providers)
+                {
+                    <li>@payment.Name · @payment.Amount.ToCRC()</li>
+                }
+                @foreach(var prize in Model.Prizes ?? [])
+                {
+                    <li>Premio @prize.AwardKey · @prize.Name · @prize.CashPaid.ToCRC() en efectivo · @prize.DebtOffset.ToCRC() a deuda</li>
+                }
+            </ul>
+            <dl class="row mb-0">
+                <dt class="col-8">Pagado desde caja principal</dt><dd class="col-4">@cashOut.ToCRC()</dd>
+                <dt class="col-8">Pagado desde el fondo de proveedores</dt><dd class="col-4">@fundOut.ToCRC()</dd>
+                <dt class="col-8">Pagado desde otros fondos</dt><dd class="col-4">@((Model.ProviderPaidExternally + (Model.Prizes?.Sum(prize => prize.ExternalAmount) ?? 0)).ToCRC())</dd>
+                <dt class="col-8">Rebajos de premios al cerrar</dt><dd class="col-4">@((Model.Prizes?.Sum(prize => prize.DebtOffset) ?? 0).ToCRC())</dd>
+                <dt class="col-8">Cuentas por cobrar antes del cierre</dt><dd class="col-4">@Model.AccountsReceivable.ToCRC()</dd>
+            </dl>
+        </details>
+    </section>
+
+    <form asp-action="SaveCashClose" method="post" id="close-count-form" class="card card-body mb-4"
+          data-cash-out="@cashOut.ToString(CultureInfo.InvariantCulture)" data-fund-out="@fundOut.ToString(CultureInfo.InvariantCulture)">
+        <input type="hidden" name="shiftDate" value="@date" />
+        <input type="hidden" name="scheduleId" value="@shiftId" />
+        <input type="hidden" name="revision" value="@ViewBag.Revision" />
+        <div class="d-flex align-items-center gap-2 mb-3">
+            <h2 class="h5 mb-0">Cuadre de efectivo</h2>
+            <details class="cash-help"><summary aria-label="Cómo contar el efectivo"><span class="material-icons" aria-hidden="true">info_outline</span></summary>
+                <p>Sume lo que queda en caja y lo que se guarda aparte. Ambos importes deben coincidir con el total contado.</p>
+            </details>
+        </div>
+        <div class="row g-3">
+            @foreach(var field in new[] {
+                ("initialCash", "Caja inicial", (double?)Model.InitialCash),
+                ("cashReceived", "Efectivo recibido", Model.CashReceived),
+                ("countedCash", "Efectivo total contado", Model.CountedCash),
+                ("finalCash", "Queda en caja", Model.FinalCash),
+                ("cashRemoved", "Se guarda aparte", Model.CashRemoved),
+                ("providerInitialCash", "Fondo inicial de proveedores", Model.ProviderInitialCash),
+                ("providerFinalCash", "Fondo de proveedores contado", Model.ProviderFinalCash)
+            })
+            {
+                <div class="col-6 col-lg-4">
+                    <label for="@field.Item1" class="form-label">@field.Item2</label>
+                    <input id="@field.Item1" name="@field.Item1" class="form-control" type="number" min="0" step="0.01" inputmode="decimal"
+                           required="@(field.Item1 == "countedCash")"
+                           value="@(submitted is null ? field.Item3?.ToString(CultureInfo.InvariantCulture) : submitted[field.Item1].ToString())" />
+                    @if(field.Item1 == "finalCash") { <small class="form-text">Referencia para el próximo turno: ₡40.000.</small> }
                 </div>
-                <p id="close-status" class="mt-3 mb-0 fw-semibold" role="status">@(pending == 0 ? "Revise el cuadre" : $"Cobros por comprobar: {pending}")</p>
-                <button type="submit" class="btn btn-success btn-lg w-100 mt-3" id="submit-close">Cerrar caja</button>
-                <button type="button" class="btn btn-outline-secondary mt-3" data-cash-step="1">Volver a salidas</button>
-            </aside>
-            </div>
+            }
         </div>
-        </section>
+        <dl class="row summary-panel rounded-3 p-3 mt-4 mb-2">
+            <dt class="col-8">Efectivo esperado</dt><dd class="col-4 text-end" id="summary-expected">@Model.ExpectedCash.ToCRC()</dd>
+            <dt class="col-8">Diferencia del conteo</dt><dd class="col-4 text-end" id="summary-difference">@Model.Difference.ToCRC()</dd>
+            <dt class="col-8">Diferencia al repartir caja</dt><dd class="col-4 text-end" id="summary-allocation">@Model.AllocationDifference.ToCRC()</dd>
+            <dt class="col-8">Fondo de proveedores esperado</dt><dd class="col-4 text-end" id="summary-provider-expected">@Model.ExpectedProviderCash.ToCRC()</dd>
+            <dt class="col-8">Diferencia del fondo de proveedores</dt><dd class="col-4 text-end" id="summary-provider-difference">@Model.ProviderDifference.ToCRC()</dd>
+        </dl>
+        <p id="close-status" role="status" class="small text-muted mb-2"></p>
+        <div><button id="submit-close" type="submit" class="btn btn-success" disabled="@(pending > 0)">Cerrar caja y finalizar turno</button></div>
     </form>
-
-    <dialog id="cash-decision" class="card p-4 cash-dialog" aria-labelledby="cash-decision-title">
-        <h2 id="cash-decision-title" class="h5"></h2>
-        <p id="cash-decision-message"></p>
-        <label id="cash-decision-account-label" hidden class="form-label">Cuenta del cliente
-            <select id="cash-decision-account" class="form-select"></select>
-        </label>
-        <div class="d-flex flex-wrap gap-2">
-            <button type="button" class="btn btn-outline-secondary" value="cancel">Cancelar</button>
-            <button type="button" class="btn btn-outline-primary" value="report">Solo registrar en Caja</button>
-            <button type="button" class="btn btn-primary" value="credit">Registrar y abonar a la deuda</button>
-        </div>
-    </dialog>
-
 </div>
 
 @section Scripts {
-    <script src="~/js/operations.js" asp-append-version="true"></script>
+    <script src="~/js/cash-close.js" asp-append-version="true"></script>
 }

@@ -12,7 +12,9 @@
     var calendar = (Dictionary<DateTime,List<Schedule>>)ViewBag.CalendarSchedules;
     var closings = (List<CashRegisterClose>)ViewBag.DailyClosings;
     var dayNotes = (List<Note>)ViewBag.DayNotes;
+    var prizeDrafts = (double)ViewBag.DayPrizeDrafts;
     var providerDrafts = (List<ProviderExpense>)ViewBag.DayProviderDrafts;
+    var editable = (HashSet<int>)ViewBag.Editable;
     var pending = (Dictionary<int,DateTime>)ViewBag.PendingExits;
 }
 <div class="container py-3">
@@ -101,6 +103,8 @@
                         </p>
                         @if(!shift.IsCompleted && !future)
                         {
+                            <a class="btn btn-outline-primary align-self-start mb-2" asp-controller="Note" asp-action="Movements"
+                               asp-route-shiftDate="@selected" asp-route-scheduleId="@shift.Id">Registrar movimientos</a>
                             <form asp-action="Finish" asp-route-id="@shift.Id" method="post" class="mb-2">
                                 <label class="form-label" for="exit-@shift.Id">Hora de salida real</label>
                                 <div class="input-group">
@@ -108,10 +112,10 @@
                                            value="@(suggested.Date == shift.FinishDate.Date && suggested > shift.CreatedDate ? suggested.ToString("HH:mm") : null)" required />
                                     <button type="submit" class="btn btn-success">Pasar a Caja</button>
                                 </div>
-                                <span class="form-text">Fecha de salida: @shift.FinishDate.ToString("dd/MM/yyyy"). El turno se finaliza al guardar el cierre de caja.</span>
+                                <span class="form-text">En un turno nocturno, una hora anterior a la entrada se registra para el día siguiente. El turno finaliza al guardar el cierre de caja.</span>
                             </form>
                         }
-                        @if(!shift.IsCompleted && !hasPending)
+                        @if(editable.Contains(shift.Id))
                         {
                             <div class="d-flex align-items-center gap-3">
                                 <a asp-action="Create" asp-route-id="@shift.Id">Editar horario</a>
@@ -135,11 +139,11 @@
             <div><small>Cobros SINPE</small><strong class="d-block">@dayNotes.Where(note => note.PaymentMethod == NotePaymentMethod.SINPE).Sum(note => note.Value).ToCRC()</strong></div>
             <div><small>Cobros con tarjeta</small><strong class="d-block">@dayNotes.Where(note => note.PaymentMethod == NotePaymentMethod.Tarjeta).Sum(note => note.Value).ToCRC()</strong></div>
             <div><small>Pagos a proveedores</small><strong class="d-block">@((closings.Sum(close => close.ProviderTotal) + providerDrafts.Sum(payment => payment.Amount)).ToCRC())</strong></div>
-            <div><small>Premios en efectivo</small><strong class="d-block">@closings.Sum(close => close.PrizePayments).ToCRC()</strong></div>
+            <div><small>Premios en efectivo</small><strong class="d-block">@((closings.Sum(close => close.PrizePayments) + prizeDrafts).ToCRC())</strong></div>
             <div><small>Efectivo guardado aparte</small><strong class="d-block">@closings.Sum(close => close.CashRemoved).ToCRC()</strong></div>
             <div><small>Último fondo que queda en caja</small><strong class="d-block">@(closings.LastOrDefault()?.FinalCash.ToCRC() ?? "—")</strong></div>
         </div>
-        <p class="text-muted small">Los cobros y los pagos a proveedores incluyen los movimientos guardados en turnos pendientes.</p>
+        <p class="text-muted small">Los cobros y los pagos incluyen los movimientos guardados en turnos pendientes.</p>
         <h3 class="h6">Cierres guardados</h3>
         @if(closings.Count == 0) { <p class="text-muted mb-0">Aún no hay cierres guardados.</p> }
         @foreach(var close in closings)

@@ -14,6 +14,7 @@ namespace LaLlamaDelBosque.Models
         public Dictionary<int, DateTime> PendingShiftExits { get; set; } = new();
         public Dictionary<string, List<ProviderExpense>> PendingProviders { get; set; } = new();
         public Dictionary<int, List<ProviderExpense>> ShiftProviders { get; set; } = new();
+        public Dictionary<int, List<CashPrize>> ShiftPrizes { get; set; } = new();
         public CreditModel? Credits { get; set; }
         public List<CashRegisterClose> CashClosings { get; set; } = new List<CashRegisterClose>();
     }
