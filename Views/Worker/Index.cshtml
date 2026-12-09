@@ -4,7 +4,6 @@
 }
 
 <div class="container py-3">
-    <a asp-controller="Schedule" asp-action="Index" class="d-inline-block mb-2">Volver a horarios</a>
     <h1 class="display-6">Colaboradores</h1>
     <p>Las personas activas pueden asignarse a horarios y cierres de caja.</p>
     @if(TempData["WorkerError"] is string error) { <p class="alert alert-danger" role="alert">@error</p> }

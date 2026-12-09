@@ -219,7 +219,7 @@
                             <option value="@worker.Id" selected="@(responsibleChoice == worker.Id.ToString())">@worker.Name</option>
                         }
                     </select>
-                    @if(collaborators.Count == 0) { <a asp-controller="Worker" asp-action="Index">Activar o agregar colaboradores</a> }
+                    @if(collaborators.Count == 0) { <p class="form-text mb-0">Active o agregue una persona en Colaboradores, en el menú principal.</p> }
                 </div>
                 @foreach(var field in new[] {
                     ("initialCash", "Caja inicial", (double?)cashClose.InitialCash),
