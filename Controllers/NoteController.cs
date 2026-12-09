@@ -73,7 +73,7 @@ namespace LaLlamaDelBosque.Controllers
             var saved = PaymentsFor(date, null);
             var submitted = ReadPayments(collection, date, null, saved, out var valid);
             var draft = new CashRegisterClose { ShiftDate = date, ClosedBy = collection["closedBy"].ToString() };
-            ReadCashAmounts(collection, draft);
+            ReadCashAmounts(collection, draft, CashCreditStore.ReadCredits(_cashRegister));
             if(!valid)
                 return ShowCash(date, null, submitted, "Revise las referencias y los montos de los movimientos. Use importes mayores que cero con hasta dos decimales.", draft, collection);
 
@@ -202,9 +202,9 @@ namespace LaLlamaDelBosque.Controllers
                     ? existing!.ClosedBy : worker?.Name ?? ""
             };
 
-            var amountsValid = ReadCashAmounts(collection, cashClose);
-            var validAwards = ValidatePrizeLinks(cashClose, existing);
             var credits = CashCreditStore.ReadCredits(_cashRegister);
+            var amountsValid = ReadCashAmounts(collection, cashClose, credits, existing);
+            var validAwards = ValidatePrizeLinks(cashClose, existing);
             var previousOffsets = GetOffsets(existing?.Prizes);
             var offsets = GetOffsets(cashClose.Prizes);
             var offsetsValid = offsets.All(offset => credits.Credits.Any(credit => credit.Client.Id == offset.Key &&
@@ -212,7 +212,7 @@ namespace LaLlamaDelBosque.Controllers
                     || offset.Value <= Math.Round(credit.CreditSummary.Total + previousOffsets.GetValueOrDefault(offset.Key), 2))));
             var error = !paymentsValid ? "Revise las referencias y los montos de los movimientos."
                 : !keepResponsible && worker is null ? "Seleccione a la persona responsable del cierre."
-                : !amountsValid ? "Revise el efectivo contado, los gastos de proveedores y el detalle de los premios."
+                : !amountsValid ? "Revise el efectivo contado, los gastos de proveedores y los premios. Si identifica a un cliente, selecciónelo de la lista."
                 : !validAwards ? "Seleccione un resultado de Premios para cada pago nuevo. Revise que corresponda al día del cierre o a una fecha anterior."
                 : !offsetsValid ? "El rebajo supera el saldo pendiente de una cuenta. Revise los premios y su saldo actualizado."
                 : submitted.Any(note => !note.IsVerified) ? "Compruebe todos los pagos SINPE y Tarjeta antes de cerrar."
@@ -277,8 +277,8 @@ namespace LaLlamaDelBosque.Controllers
             var visibleClose = draft ?? existing ?? new CashRegisterClose { ShiftDate = date };
             visibleClose.AccountsReceivable = existing?.AccountsReceivable ?? Outstanding(credits);
             ViewBag.CashClose = visibleClose;
-            ViewBag.CreditAccounts = credits.Credits.Where(credit => credit.CreditSummary.Total > 0 || applied.ContainsKey(credit.Client.Id))
-                .Select(credit => new PrizeCreditOption(credit.Client.Id, credit.Client.Name,
+            ViewBag.HistoricalPrizes = HistoricalPrizes(existing);
+            ViewBag.CreditAccounts = credits.Credits.Select(credit => new PrizeCreditOption(credit.Client.Id, credit.Client.Name,
                     Math.Round(Math.Max(0, credit.CreditSummary.Total), 2),
                     Math.Round(Math.Max(0, credit.CreditSummary.Total) + applied.GetValueOrDefault(credit.Client.Id), 2)))
                 .OrderBy(account => account.Name).ToList();
@@ -407,7 +407,7 @@ namespace LaLlamaDelBosque.Controllers
             Notes.AddRange(submitted);
         }
 
-        private static bool ReadCashAmounts(IFormCollection form, CashRegisterClose close)
+        private static bool ReadCashAmounts(IFormCollection form, CashRegisterClose close, CreditModel credits, CashRegisterClose? existing = null)
         {
             var valid = true;
             double Amount(string key)
@@ -426,7 +426,7 @@ namespace LaLlamaDelBosque.Controllers
             valid &= !string.IsNullOrWhiteSpace(form["countedCash"]);
             close.CashRemoved = Amount("cashRemoved");
             close.BankDeposit = Amount("bankDeposit");
-            valid &= ReadPrizes(form, close);
+            valid &= ReadPrizes(form, close, credits, HistoricalPrizes(existing));
             close.ProviderInitialCash = Amount("providerInitialCash");
             close.ProviderFinalCash = Amount("providerFinalCash");
 
@@ -449,27 +449,40 @@ namespace LaLlamaDelBosque.Controllers
             return valid;
         }
 
-        private static bool ReadPrizes(IFormCollection form, CashRegisterClose close)
+        private static bool ReadPrizes(IFormCollection form, CashRegisterClose close, CreditModel credits, List<CashPrize> historical)
         {
-            var prizes = form["prizeNames"];
             var paid = form["prizeCash"];
             var offsets = form["prizeOffsets"];
             var clients = form["prizeClients"];
             var awards = form["prizeAwards"];
-            var valid = prizes.Count == paid.Count && prizes.Count == offsets.Count && prizes.Count == clients.Count && prizes.Count == awards.Count;
+            var valid = paid.Count == offsets.Count && paid.Count == clients.Count && paid.Count == awards.Count;
             close.Prizes = new List<CashPrize>();
-            for(var i = 0; i < prizes.Count; i++)
+            for(var i = 0; i < paid.Count; i++)
             {
                 var cashValid = TryMoney(i < paid.Count ? paid[i] : null, out var cash);
                 var rawOffset = i < offsets.Count ? offsets[i] : null;
                 double offset = 0;
                 var offsetValid = string.IsNullOrWhiteSpace(rawOffset) || TryMoney(rawOffset, out offset);
-                int? clientId = i < clients.Count && int.TryParse(clients[i], out var id) && id > 0 ? id : null;
-                valid &= cashValid && offsetValid && cash + offset > 0 && (offset == 0 || clientId.HasValue);
+                var choice = i < clients.Count ? clients[i] ?? "" : "";
+                var awardKey = i < awards.Count && !string.IsNullOrEmpty(awards[i]) ? awards[i] : null;
+                var account = int.TryParse(choice, out var id)
+                    ? credits.Credits.FirstOrDefault(credit => credit.Client.Id == id) : null;
+                CashPrize? previous = null;
+                if(choice.StartsWith("historical:", StringComparison.Ordinal)
+                    && int.TryParse(choice.AsSpan("historical:".Length), out var row)
+                    && row >= 0 && row < historical.Count)
+                    previous = historical[row];
+                else if(account is not null)
+                    previous = historical.FirstOrDefault(item => item.ClientId == account.Client.Id && item.AwardKey == awardKey);
+
+                var clientId = account?.Client.Id ?? previous?.ClientId;
+                valid &= cashValid && offsetValid && cash + offset > 0
+                    && (choice.Length == 0 || account is not null || previous is not null)
+                    && (offset == 0 || account is not null);
                 close.Prizes.Add(new CashPrize
                 {
-                    AwardKey = i < awards.Count && !string.IsNullOrEmpty(awards[i]) ? awards[i] : null,
-                    Name = prizes[i]?.Trim() ?? "", CashPaid = cash, ClientId = clientId, DebtOffset = offset
+                    AwardKey = awardKey, Name = previous?.Name ?? account?.Client.Name ?? "",
+                    CashPaid = cash, ClientId = clientId, DebtOffset = offset
                 });
             }
             close.PrizePayments = Math.Round(close.Prizes.Sum(prize => prize.CashPaid), 2);
@@ -483,13 +496,16 @@ namespace LaLlamaDelBosque.Controllers
                     .Select(line => new CashAwardOption(CashAwardLinks.Key(award.Id, line.Order), award.Date, line.Description, line.Number)))
                 .DistinctBy(option => option.Key);
 
+        private static List<CashPrize> HistoricalPrizes(CashRegisterClose? existing) =>
+            existing?.Prizes ?? (existing is { PrizePayments: > 0 }
+                ? [new CashPrize { Name = "Total histórico", CashPaid = existing.PrizePayments }]
+                : []);
+
         private static bool ValidatePrizeLinks(CashRegisterClose close, CashRegisterClose? existing)
         {
             var keys = PrizeOptions(close.ShiftDate).Select(option => option.Key).ToHashSet();
             // An existing unlinked payout may be kept as-is or associated with a result.
-            var historical = existing?.Prizes?.Where(prize => prize.AwardKey is null).ToList() ?? [];
-            if(existing is { Prizes: null, PrizePayments: > 0 })
-                historical.Add(new CashPrize { Name = "Total histórico", CashPaid = existing.PrizePayments });
+            var historical = HistoricalPrizes(existing).Where(prize => prize.AwardKey is null).ToList();
 
             foreach(var prize in close.Prizes ?? [])
             {

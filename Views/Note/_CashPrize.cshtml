@@ -3,7 +3,12 @@
 @{
     var awards = ViewBag.AwardOptions as List<LaLlamaDelBosque.Services.CashAwardOption> ?? new();
     var accounts = ViewBag.CreditAccounts as List<PrizeCreditOption> ?? new();
-    var balance = Model.ClientId.HasValue ? accounts.FirstOrDefault(account => account.Id == Model.ClientId)?.Balance : null;
+    var selectedAccount = accounts.FirstOrDefault(account => account.Id == Model.ClientId);
+    var balance = selectedAccount?.Balance;
+    var historical = ViewBag.HistoricalPrizes as List<CashPrize> ?? new();
+    var historicalIndex = selectedAccount is null && (Model.ClientId.HasValue || !string.IsNullOrWhiteSpace(Model.Name))
+        ? historical.FindIndex(prize => prize.ClientId == Model.ClientId && prize.Name == Model.Name && prize.AwardKey == Model.AwardKey)
+        : -1;
 }
 <tr>
     <td>
@@ -19,18 +24,25 @@
             <a class="small" asp-controller="Award" asp-action="Index" asp-route-awardId="@Model.AwardKey.Split(':')[0]">Ver resultado en Premios</a>
         }
     </td>
-    <td><input name="prizeNames" class="form-control" value="@Model.Name" aria-label="Nombre del cliente, opcional" placeholder="Opcional" /></td>
-    <td><input name="prizeCash" type="number" min="0" step="0.01" class="form-control" value="@Model.CashPaid.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-label="Efectivo entregado por el premio" required /></td>
     <td>
-        <select name="prizeClients" class="form-select" aria-label="Cuenta de crédito del cliente">
-            <option value="">Sin cuenta seleccionada</option>
+        <select name="prizeClients" class="form-select" aria-label="Cliente del premio, opcional">
+            <option value="">Sin cliente identificado</option>
+            @if(historicalIndex >= 0)
+            {
+                <option value="historical:@historicalIndex" selected>@Model.Name (registro histórico)</option>
+            }
             @foreach(var account in accounts)
             {
-                <option value="@account.Id" selected="@(Model.ClientId == account.Id)" data-name="@account.Name" data-balance="@account.Balance.ToString(System.Globalization.CultureInfo.InvariantCulture)" data-available="@account.AvailableForClose.ToString(System.Globalization.CultureInfo.InvariantCulture)">@account.Name · cuenta #@account.Id</option>
+                <option value="@account.Id" selected="@(Model.ClientId == account.Id)"
+                        data-balance="@account.Balance.ToString(System.Globalization.CultureInfo.InvariantCulture)"
+                        data-available="@account.AvailableForClose.ToString(System.Globalization.CultureInfo.InvariantCulture)">@account.Name · #@account.Id</option>
             }
         </select>
-        <span class="form-text text-warning-emphasis prize-debt" role="status" hidden="@(!balance.HasValue)">@(balance.HasValue ? $"Saldo pendiente actual: {balance.Value.ToCRC()}" : "")</span>
+        <span class="form-text prize-debt @(balance > 0 ? "text-warning-emphasis" : "")" role="status" hidden="@(!balance.HasValue)">
+            @(balance > 0 ? $"Saldo pendiente: {balance.Value.ToCRC()}" : "Sin deuda pendiente")
+        </span>
     </td>
+    <td><input name="prizeCash" type="number" min="0" step="0.01" class="form-control" value="@Model.CashPaid.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-label="Efectivo entregado por el premio" required /></td>
     <td><input name="prizeOffsets" type="number" min="0" step="0.01" class="form-control" value="@Model.DebtOffset.ToString(System.Globalization.CultureInfo.InvariantCulture)" aria-label="Monto del premio para rebajar de la deuda" /></td>
     <td><button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar premio"><span aria-hidden="true" class="material-icons">delete</span></button></td>
 </tr>

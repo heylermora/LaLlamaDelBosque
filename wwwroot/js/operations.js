@@ -104,17 +104,13 @@
         return row;
     }
 
-    const normalizedName = name => name.trim().toLocaleLowerCase('es-CR').normalize('NFD').replace(/\p{Diacritic}/gu, '');
-
     function updatePrizeBalances() {
         const totals = new Map();
         let valid = true;
         for (const row of document.querySelectorAll('#prize-rows tr')) {
             const account = row.querySelector('[name=prizeClients]');
-            const name = normalizedName(row.querySelector('[name=prizeNames]').value);
-            const matches = [...account.options].filter(option =>
-                option.value && name && Number(option.dataset.balance) > 0 && normalizedName(option.dataset.name) === name);
-            const selected = account.value ? account.selectedOptions[0] : null;
+            const selected = account.value && account.selectedOptions[0]?.dataset.balance !== undefined
+                ? account.selectedOptions[0] : null;
             const alert = row.querySelector('.prize-debt');
             const amount = toCents(row.querySelector('[name=prizeOffsets]').value);
             if (selected) {
@@ -124,11 +120,12 @@
             } else if (amount > 0) {
                 valid = false;
             }
-            const message = selected ? `Saldo pendiente actual: ${formatMoney(selected.dataset.balance)}`
-                : matches.length === 1 ? `Este cliente tiene saldo pendiente de ${formatMoney(matches[0].dataset.balance)}. Seleccione su cuenta para aplicar un rebajo.`
-                : matches.length > 1 ? 'Hay varias cuentas con este nombre. Seleccione la cuenta correcta.'
-                : amount > 0 ? 'Seleccione una cuenta antes de aplicar un rebajo.'
+            const balance = Number(selected?.dataset.balance ?? 0);
+            const message = selected
+                ? balance > 0 ? `Saldo pendiente: ${formatMoney(balance)}` : 'Sin deuda pendiente'
+                : amount > 0 ? 'Seleccione un cliente de la lista antes de aplicar un rebajo.'
                 : '';
+            alert.classList.toggle('text-warning-emphasis', balance > 0 || (!selected && amount > 0));
             alert.hidden = !message;
             if (alert.textContent !== message) alert.textContent = message;
         }

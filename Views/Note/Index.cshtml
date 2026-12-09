@@ -128,7 +128,7 @@
         <section class="card border-0 shadow-sm mb-4">
         <div class="card-body p-4">
             <div class="d-flex flex-wrap justify-content-between gap-2 mb-3">
-                <div><h2 class="h5 mb-1">@(selectedCloseId.HasValue ? $"Editar cierre #{selectedCloseId}" : "Arqueo de caja")</h2><p class="text-muted small mb-0">El depósito bancario se resta del efectivo esperado.</p></div>
+                <div><h2 class="h5 mb-1">@(selectedCloseId.HasValue ? $"Editar cierre #{selectedCloseId}" : "Arqueo de caja")</h2><p class="text-muted small mb-0">Cuadre el efectivo del turno y registre cuánto queda en caja y cuánto se guarda aparte.</p></div>
                 <span id="close-status" class="badge text-bg-secondary align-self-start" role="status">@(pending == 0 ? "Revise el arqueo" : $"Pagos por comprobar: {pending}")</span>
             </div>
             @if(dailyClosings.Any()) { <div class="d-flex flex-wrap align-items-center gap-2 mb-4"><span class="small fw-semibold text-muted">Cierres de este día:</span>@foreach(var close in dailyClosings) { var closeTime = close.ClosedAt == default ? $"Cierre #{close.Id}" : close.ClosedAt.ToString("hh:mm tt", CultureInfo.InvariantCulture); var closeLabel = string.IsNullOrWhiteSpace(close.ClosedBy) ? closeTime : $"{closeTime} · {close.ClosedBy}"; <a class="btn btn-sm @(selectedCloseId == close.Id ? "btn-dark" : "btn-outline-secondary")" href="?shiftDate=@selectedDate&closeId=@close.Id">@closeLabel</a> }<a class="btn btn-sm btn-outline-success" href="?shiftDate=@selectedDate">+ Nuevo cierre</a></div> }
@@ -151,7 +151,7 @@
                 @foreach(var field in new[] {
                     ("initialCash", "Caja inicial", (double?)cashClose.InitialCash),
                     ("cashReceived", "Efectivo recibido", cashClose.CashReceived),
-                    ("bankDeposit", "Depósito bancario", cashClose.BankDeposit),
+                    ("bankDeposit", "Efectivo depositado en el banco (opcional)", cashClose.BankDeposit),
                     ("countedCash", "Efectivo total contado", cashClose.CountedCash ?? (selectedCloseId.HasValue ? cashClose.FinalCash : (double?)null)),
                     ("finalCash", "Caja final · fondo que queda", cashClose.FinalCash),
                     ("cashRemoved", "Efectivo que se deja aparte", cashClose.CashRemoved),
@@ -164,9 +164,10 @@
                         <input id="@field.Item1" name="@field.Item1" class="form-control close-money" type="number" min="0" step="0.01"
                                required="@(field.Item1 == "countedCash")"
                                value="@(submitted is null ? field.Item3?.ToString(CultureInfo.InvariantCulture) : submitted[field.Item1].ToString())" />
+                        @if(field.Item1 == "bankDeposit") { <small class="form-text">Solo si salió efectivo de esta caja hacia el banco. Si no hubo depósito, déjelo en ₡0.</small> }
                         @if(field.Item1 == "countedCash") { <small class="form-text">Cuente todo el efectivo de caja antes de separar el fondo.</small> }
                         @if(field.Item1 == "finalCash") { <small class="form-text">Referencia para el próximo turno: alrededor de ₡40.000.</small> }
-                        @if(field.Item1 == "cashRemoved") { <small class="form-text">Registre el resto que se guarda aparte. Excluya el depósito bancario.</small> }
+                        @if(field.Item1 == "cashRemoved") { <small class="form-text">Registre el resto que se guarda aparte. El efectivo que se guarda aparte sigue formando parte del conteo.</small> }
                     </div>
                 }
             </div>
@@ -197,7 +198,7 @@
                 </div>
                 @if(awardOptions.Count == 0) { <p class="text-muted small">Registre el resultado en Premios para poder vincular un pago.</p> }
                 <div class="table-responsive"><table class="table align-middle">
-                    <thead><tr><th>Resultado de Premios</th><th>Cliente (opcional)</th><th>Efectivo</th><th>Cuenta de crédito</th><th>Rebajo de deuda</th><th></th></tr></thead>
+                    <thead><tr><th>Resultado de Premios</th><th>Cliente (opcional)</th><th>Efectivo</th><th>Rebajo de deuda</th><th></th></tr></thead>
                     <tbody id="prize-rows">
                     @foreach(var prize in prizes) { <partial name="_CashPrize" model="prize" /> }
                     </tbody>
