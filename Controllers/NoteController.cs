@@ -14,6 +14,7 @@ namespace LaLlamaDelBosque.Controllers
     public class NoteController: Controller
     {
         private CashRegisterModel _cashRegister = null!;
+        private int? _scheduleId;
         private List<Note> Notes => _cashRegister.Notes!;
         private readonly TimeProvider _timeProvider;
 
@@ -53,9 +54,13 @@ namespace LaLlamaDelBosque.Controllers
             if(closeId.HasValue && selectedClose is null)
                 return NotFound();
 
-            if(scheduleId.HasValue && (closeId.HasValue || !TryPendingShift(selectedDate, scheduleId.Value, out _, out _)))
-                return NotFound("No hay una salida pendiente para ese turno.");
-            ViewBag.ScheduleId = scheduleId;
+            if(selectedClose is not null)
+            {
+                ViewBag.Payments = PaymentsFor(selectedDate, closeId);
+                return View("Receipt", selectedClose);
+            }
+            if(!OpenShift(selectedDate, scheduleId))
+                return RedirectToAction("Turn", "Schedule", new { shiftDate = DayKey(selectedDate) });
             ViewData["SearchText"] = searchText;
             ViewData["PaymentMethod"] = paymentMethod;
             return ShowCash(selectedDate, selectedClose, PaymentsFor(selectedDate, closeId)
@@ -68,12 +73,11 @@ namespace LaLlamaDelBosque.Controllers
         {
             if(!TryGetContext(collection, out var date, out var closeId))
                 return BadRequest("La fecha o el cierre no es válido.");
-            if(closeId.HasValue)
-                return BadRequest("Para editar movimientos de un cierre, use Actualizar cierre.");
+            if(closeId.HasValue || !OpenShift(date, FormScheduleId(collection)))
+                return Conflict("Abra Caja desde un turno pendiente.");
             if(collection["revision"] != Revision(date, null))
                 return StaleCash();
 
-            ViewBag.ScheduleId = int.TryParse(collection["scheduleId"], out var scheduleId) ? scheduleId : (int?)null;
             var saved = PaymentsFor(date, null);
             var submitted = ReadPayments(collection, date, null, saved, out var valid);
             var draft = new CashRegisterClose { ShiftDate = date, ClosedBy = collection["closedBy"].ToString() };
@@ -93,16 +97,18 @@ namespace LaLlamaDelBosque.Controllers
             var note = Notes.FirstOrDefault(item => item.Id == id && item.PaymentMethod == NotePaymentMethod.SINPE);
             if(note is null)
                 return NotFound();
-            return RedirectToAction(nameof(Index), "Note", new { shiftDate = DayKey(note.ShiftDate), closeId = note.CashCloseId }, $"sinpe-{note.Id}");
+            return RedirectToAction(nameof(Index), "Note", new { shiftDate = DayKey(note.ShiftDate), closeId = note.CashCloseId, scheduleId = note.ScheduleId }, $"sinpe-{note.Id}");
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public IActionResult SaveSinpe(DateTime shiftDate, string revision, int? id, string? customer,
+        public IActionResult SaveSinpe(DateTime shiftDate, int? scheduleId, string revision, int? id, string? customer,
             string? reference, string? amount, bool verified, int? creditClientId)
         {
             if(!ModelState.IsValid || shiftDate == default || !TryMoney(amount, out var value) || value <= 0)
                 return BadRequest("Ingrese un monto válido mayor que cero.");
             var date = shiftDate.Date;
+            if(!OpenShift(date, scheduleId))
+                return Conflict("Abra Caja desde un turno pendiente.");
             if(revision != Revision(date, null))
                 return StaleCash();
             customer = customer?.Trim() ?? "";
@@ -124,7 +130,7 @@ namespace LaLlamaDelBosque.Controllers
             if(note is null)
             {
                 note = new Note { Id = Notes.Select(item => item.Id).DefaultIfEmpty().Max() + 1,
-                    ShiftDate = date, PaymentMethod = NotePaymentMethod.SINPE };
+                    ShiftDate = date, ScheduleId = _scheduleId, PaymentMethod = NotePaymentMethod.SINPE };
                 Notes.Add(note);
             }
 
@@ -152,11 +158,13 @@ namespace LaLlamaDelBosque.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public IActionResult SaveProvider(DateTime shiftDate, string revision, IFormCollection form)
+        public IActionResult SaveProvider(DateTime shiftDate, int? scheduleId, string revision, IFormCollection form)
         {
             if(!ModelState.IsValid || shiftDate == default)
                 return BadRequest("Seleccione una fecha válida.");
             var date = shiftDate.Date;
+            if(!OpenShift(date, scheduleId))
+                return Conflict("Abra Caja desde un turno pendiente.");
             if(revision != Revision(date, null))
                 return StaleCash();
             var rows = ReadProviders(form, out var valid);
@@ -164,7 +172,7 @@ namespace LaLlamaDelBosque.Controllers
                 return BadRequest("Indique el proveedor y un monto por fondo. Agregue una referencia si usó un fondo externo.");
 
             var provider = rows[0];
-            var saved = ProvidersFor(date);
+            var saved = ProvidersFor();
             if(provider.Id.HasValue)
             {
                 var previous = saved.FirstOrDefault(item => item.Id == provider.Id);
@@ -174,98 +182,32 @@ namespace LaLlamaDelBosque.Controllers
             }
             provider.Id ??= Guid.NewGuid();
             saved.Add(provider);
-            _cashRegister.PendingProviders[DayKey(date)] = saved;
+            _cashRegister.ShiftProviders[_scheduleId!.Value] = saved;
             SaveCash();
             return Json(new { id = provider.Id, revision = Revision(date, null) });
         }
 
         [HttpGet]
-        public IActionResult Create()
-        {
-            return View(new Note { ShiftDate = _timeProvider.GetLocalNow().Date });
-        }
+        public IActionResult Create() => RedirectToAction("Turn", "Schedule");
 
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public IActionResult Create(Note model)
+        [HttpPost, ValidateAntiForgeryToken]
+        public IActionResult SwitchShift(DateTime shiftDate, int? scheduleId, string? closedBy)
         {
-            if(!ModelState.IsValid)
-                return View(model);
-
-            model.CashCloseId = null;
-            model.CreditClientId = null;
-            model.Id = Notes.Any() ? Notes.Max(n => n.Id) + 1 : 1;
-            Notes.Add(model);
-            SaveCash();
-            TempData["SuccessMessage"] = "Nota creada correctamente.";
-            return RedirectToAction(nameof(Index), new { shiftDate = model.ShiftDate.ToString("yyyy-MM-dd") });
-        }
-
-        [HttpGet]
-        public IActionResult Edit(int id)
-        {
-            var note = Notes.FirstOrDefault(n => n.Id == id);
-            if(note is null)
+            if(!OpenShift(shiftDate.Date, scheduleId) || !int.TryParse(closedBy, out var workerId))
+                return Conflict("Seleccione un colaborador con un turno pendiente.");
+            var worker = WorkerCatalog.Read().Workers.FirstOrDefault(item => item.Id == workerId && item.IsActive);
+            if(worker is null)
                 return NotFound();
-
-            if(note.CashCloseId.HasValue)
-                return RedirectToAction(nameof(Index), new { shiftDate = note.ShiftDate.ToString("yyyy-MM-dd"), closeId = note.CashCloseId });
-            return View(note);
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public ActionResult Edit(Note model)
-        {
-            if(!ModelState.IsValid)
-                return View(model);
-
-            var note = Notes.FirstOrDefault(n => n.Id == model.Id);
-            if(note is null)
-                return NotFound();
-
-            if(note.CashCloseId.HasValue || note.CreditClientId.HasValue)
-                return Conflict("Edite los movimientos desde su cierre de caja.");
-
-            note.Title = model.Title;
-            note.Value = model.Value;
-            note.PaymentMethod = model.PaymentMethod;
-            note.ShiftDate = model.ShiftDate.Date;
-            note.IsVerified = model.IsVerified;
+            var draft = new CashRegisterClose { ShiftDate = shiftDate.Date };
+            var error = LinkClosingShift(draft, scheduleId, worker);
+            if(error is not null)
+            {
+                TempData["CashSwitchError"] = error;
+                return RedirectToAction(nameof(Index), new { shiftDate = DayKey(shiftDate), scheduleId });
+            }
+            _cashRegister.PendingShiftExits[draft.ScheduleId!.Value] = draft.ActualExit!.Value;
             SaveCash();
-            TempData["SuccessMessage"] = "Nota actualizada correctamente.";
-            return RedirectToAction(nameof(Index), new { shiftDate = model.ShiftDate.ToString("yyyy-MM-dd") });
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public IActionResult Delete(int id)
-        {
-            if(Notes.Any(note => note.Id == id && (note.CashCloseId.HasValue || note.CreditClientId.HasValue)))
-                return Conflict("Edite los movimientos desde su cierre de caja.");
-            var removed = Notes.RemoveAll(n => n.Id == id) > 0;
-            if(!removed)
-                return NotFound();
-
-            SaveCash();
-            TempData["SuccessMessage"] = "Nota eliminada correctamente.";
-            return RedirectToAction(nameof(Index));
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public IActionResult ToggleVerified(int id, DateTime shiftDate)
-        {
-            var note = Notes.FirstOrDefault(n => n.Id == id);
-            if(note is null)
-                return NotFound();
-
-            if(note.CashCloseId.HasValue || note.CreditClientId.HasValue)
-                return Conflict("Edite los movimientos desde su cierre de caja.");
-
-            note.IsVerified = !note.IsVerified;
-            SaveCash();
-            return RedirectToAction(nameof(Index), new { shiftDate = shiftDate.ToString("yyyy-MM-dd") });
+            return RedirectToAction(nameof(Index), new { shiftDate = DayKey(shiftDate), scheduleId = draft.ScheduleId });
         }
 
         [HttpPost]
@@ -275,17 +217,13 @@ namespace LaLlamaDelBosque.Controllers
             if(!TryGetContext(collection, out var date, out var closeId))
                 return BadRequest("La fecha o el cierre no es válido.");
 
-            var existing = FindClose(date, closeId);
-            if(closeId.HasValue && existing is null)
-                return NotFound();
+            var scheduleId = FormScheduleId(collection);
+            if(closeId.HasValue || !OpenShift(date, scheduleId))
+                return Conflict("El cierre solo se puede guardar desde un turno pendiente.");
             if(collection["revision"] != Revision(date, closeId))
                 return StaleCash();
-
-            var scheduleId = int.TryParse(collection["scheduleId"], out var shiftId) ? shiftId : (int?)null;
-            Schedule? pendingSchedule = null;
-            if(scheduleId.HasValue && (existing is not null || !TryPendingShift(date, scheduleId.Value, out pendingSchedule, out _)))
-                return Conflict("El turno seleccionado ya no tiene una salida pendiente.");
-            ViewBag.ScheduleId = scheduleId;
+            CashRegisterClose? existing = null;
+            TryPendingShift(date, scheduleId!.Value, out var pendingSchedule, out _);
             var saved = PaymentsFor(date, closeId);
             var submitted = ReadPayments(collection, date, closeId, saved, out var paymentsValid);
             var responsible = collection["closedBy"].ToString();
@@ -310,7 +248,9 @@ namespace LaLlamaDelBosque.Controllers
                     ? existing!.ClosedBy : worker?.Name ?? ""
             };
 
-            var shiftError = LinkClosingShift(cashClose, scheduleId, worker);
+            var shiftError = keepResponsible || worker?.Id == assigned
+                ? LinkClosingShift(cashClose, scheduleId, worker)
+                : "Para cambiar de responsable, abra primero su turno. Los movimientos de este turno se conservan por separado.";
             var credits = CashCreditStore.ReadCredits(_cashRegister);
             var amountsValid = ReadCashAmounts(collection, cashClose, credits, existing);
             var validAwards = ValidatePrizeLinks(cashClose, existing);
@@ -331,7 +271,12 @@ namespace LaLlamaDelBosque.Controllers
                 : null;
 
             if(error is not null)
+            {
+                ViewBag.ErrorStep = !paymentsValid || submitted.Any(note => !note.IsVerified) ? 0
+                    : !validAwards || !offsetsValid || !PrizeTotalsAreValid(cashClose, existing) ? 1
+                    : 2;
                 return ShowCash(date, existing, submitted, error, cashClose, collection);
+            }
 
             ApplyPrizeOffsets(credits, cashClose, previousOffsets);
             cashClose.AccountsReceivable = existing is null
@@ -344,8 +289,7 @@ namespace LaLlamaDelBosque.Controllers
             if(existing is not null)
                 _cashRegister.CashClosings.Remove(existing);
             _cashRegister.CashClosings.Add(cashClose);
-            if(existing is null)
-                _cashRegister.PendingProviders.Remove(DayKey(date));
+            _cashRegister.ShiftProviders.Remove(scheduleId!.Value);
             if(cashClose.ScheduleId.HasValue)
                 _cashRegister.PendingShiftExits.Remove(cashClose.ScheduleId.Value);
             if(scheduleId.HasValue)
@@ -354,32 +298,6 @@ namespace LaLlamaDelBosque.Controllers
 
             TempData["SuccessMessage"] = "Cierre de caja guardado con sus movimientos.";
             return RedirectToAction(nameof(Index), new { shiftDate = date.ToString("yyyy-MM-dd"), closeId = cashClose.Id });
-        }
-
-        [HttpPost]
-        [ValidateAntiForgeryToken]
-        public IActionResult DeleteCashClose(int closeId, string revision)
-        {
-            var cashClose = _cashRegister.CashClosings.FirstOrDefault(close => close.Id == closeId);
-            if(cashClose is null)
-                return NotFound();
-
-            if(revision != Revision(cashClose.ShiftDate.Date, closeId))
-                return StaleCash();
-
-            if(cashClose.ScheduleId.HasValue)
-                return Conflict("El cierre está vinculado a un turno finalizado.");
-
-            foreach(var payment in Notes.Where(note => note.CashCloseId == closeId))
-                payment.CashCloseId = null;
-
-            if(GetOffsets(cashClose.Prizes).Count > 0)
-                return Conflict("Este cierre tiene rebajos de deuda. Retire los rebajos desde el cierre antes de eliminarlo.");
-
-            _cashRegister.CashClosings.Remove(cashClose);
-            SaveCash();
-            TempData["SuccessMessage"] = "Cierre eliminado. Sus movimientos quedaron disponibles para un nuevo cierre.";
-            return RedirectToAction(nameof(Index), new { shiftDate = cashClose.ShiftDate.ToString("yyyy-MM-dd") });
         }
 
         public IActionResult Search(SearchModel srcModel)
@@ -394,7 +312,7 @@ namespace LaLlamaDelBosque.Controllers
             ViewBag.ShiftDate = date.ToString("yyyy-MM-dd");
             var credits = CashCreditStore.ReadCredits(_cashRegister);
             var applied = GetOffsets(existing?.Prizes);
-            var visibleClose = draft ?? existing ?? new CashRegisterClose { ShiftDate = date, Providers = ProvidersFor(date) };
+            var visibleClose = draft ?? existing ?? new CashRegisterClose { ShiftDate = date, Providers = ProvidersFor() };
             var allWorkers = WorkerCatalog.Read().Workers;
             if(ViewBag.ScheduleId is int scheduleId && TryPendingShift(date, scheduleId, out var schedule, out var exit))
             {
@@ -434,8 +352,20 @@ namespace LaLlamaDelBosque.Controllers
 
         private static string DayKey(DateTime date) => date.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
 
-        private List<ProviderExpense> ProvidersFor(DateTime date) =>
-            _cashRegister.PendingProviders.GetValueOrDefault(DayKey(date)) ?? [];
+        private List<ProviderExpense> ProvidersFor() =>
+            _scheduleId.HasValue ? _cashRegister.ShiftProviders.GetValueOrDefault(_scheduleId.Value) ?? [] : [];
+
+        private bool OpenShift(DateTime date, int? id)
+        {
+            if(!id.HasValue || !TryPendingShift(date, id.Value, out _, out _))
+                return false;
+            _scheduleId = id;
+            ViewBag.ScheduleId = id;
+            return true;
+        }
+
+        private static int? FormScheduleId(IFormCollection form) =>
+            int.TryParse(form["scheduleId"], out var id) ? id : null;
 
         private static IEnumerable<Schedule> DaySchedules(DateTime date) =>
             ShiftStore.Read().Schedules.Where(schedule => schedule.CreatedDate.Date == date);
@@ -482,7 +412,8 @@ namespace LaLlamaDelBosque.Controllers
         }
 
         private List<Note> PaymentsFor(DateTime date, int? closeId) =>
-            Notes.Where(note => note.ShiftDate.Date == date && note.CashCloseId == closeId).ToList();
+            Notes.Where(note => note.ShiftDate.Date == date && note.CashCloseId == closeId
+                && (closeId.HasValue || note.ScheduleId == _scheduleId)).ToList();
 
         private CashRegisterClose? FindClose(DateTime date, int? closeId) =>
             _cashRegister.CashClosings.FirstOrDefault(close => close.Id == closeId && close.ShiftDate.Date == date);
@@ -491,11 +422,11 @@ namespace LaLlamaDelBosque.Controllers
             Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
             {
                 Payments = PaymentsFor(date, closeId),
-                Providers = closeId.HasValue ? null : ProvidersFor(date),
+                Providers = closeId.HasValue ? null : ProvidersFor(),
+                Schedule = _scheduleId,
                 Close = FindClose(date, closeId),
                 AvailableAwards = PrizeOptions(date),
-                DailyCloseIds = _cashRegister.CashClosings.Where(close => close.ShiftDate.Date == date)
-                    .Select(close => close.Id).OrderBy(id => id)
+                PendingExit = _scheduleId.HasValue ? _cashRegister.PendingShiftExits.GetValueOrDefault(_scheduleId.Value) : (DateTime?)null
             })));
 
         private IActionResult StaleCash() =>
@@ -593,8 +524,12 @@ namespace LaLlamaDelBosque.Controllers
         private void ReplacePayments(List<Note> saved, List<Note> submitted)
         {
             var nextId = Notes.Count == 0 ? 1 : Notes.Max(note => note.Id) + 1;
-            foreach(var note in submitted.Where(note => note.Id == 0))
-                note.Id = nextId++;
+            foreach(var note in submitted)
+            {
+                if(note.Id == 0)
+                    note.Id = nextId++;
+                note.ScheduleId = _scheduleId;
+            }
 
             foreach(var note in saved)
                 Notes.Remove(note);

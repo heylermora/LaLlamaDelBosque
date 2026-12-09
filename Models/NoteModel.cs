@@ -13,6 +13,7 @@ namespace LaLlamaDelBosque.Models
         public List<Note>? Notes { get; set; }
         public Dictionary<int, DateTime> PendingShiftExits { get; set; } = new();
         public Dictionary<string, List<ProviderExpense>> PendingProviders { get; set; } = new();
+        public Dictionary<int, List<ProviderExpense>> ShiftProviders { get; set; } = new();
         public CreditModel? Credits { get; set; }
         public List<CashRegisterClose> CashClosings { get; set; } = new List<CashRegisterClose>();
     }
@@ -99,6 +100,7 @@ namespace LaLlamaDelBosque.Models
     {
         public int Id { get; set; }
         public int? CashCloseId { get; set; }
+        public int? ScheduleId { get; set; }
         public string CustomerName { get; set; } = "";
         public int? CreditClientId { get; set; }
 

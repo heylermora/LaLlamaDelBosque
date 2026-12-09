@@ -40,6 +40,11 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         ViewBag.DailyClosings = Cash.CashClosings.Where(close => close.ShiftDate.Date == date)
             .OrderBy(close => close.ClosedAt).ToList();
         ViewBag.PendingExits = Cash.PendingShiftExits;
+        ViewBag.DayNotes = (Cash.Notes ?? JsonFile.ReadOrDefault("Notes", new NoteModel()).Notes)
+            .Where(note => note.ShiftDate.Date == date).ToList();
+        ViewBag.DayProviderDrafts = Schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == date)
+            .SelectMany(schedule => Cash.ShiftProviders.GetValueOrDefault(schedule.Id) ?? [])
+            .Concat(Cash.PendingProviders.GetValueOrDefault(date.ToString("yyyy-MM-dd")) ?? []).ToList();
         return View(Schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == date)
             .OrderBy(schedule => schedule.CreatedDate));
     }
@@ -142,7 +147,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
 
         Cash.PendingShiftExits[id] = exit;
         JsonFile.WriteAtomically("CashRegister", Cash);
-        return RedirectToAction("Index", "Note", new { shiftDate = schedule.CreatedDate.ToString("yyyy-MM-dd"), scheduleId = id }, "cash-count");
+        return RedirectToAction("Index", "Note", new { shiftDate = schedule.CreatedDate.ToString("yyyy-MM-dd"), scheduleId = id });
     }
 
     [HttpPost, ValidateAntiForgeryToken]

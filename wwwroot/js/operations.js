@@ -35,8 +35,9 @@
         const providerTotal = providerFrom('Fund') + providerFrom('External') + providerFrom('Cash');
         for (const kind of ['provider', 'prize']) {
             for (const row of document.querySelectorAll(`#${kind}-rows tr`)) {
-                row.querySelector(`[name=${kind}References]`).required =
-                    toCents(row.querySelector(`[name=${kind}External]`).value) > 0;
+                const needsReference = toCents(row.querySelector(`[name=${kind}External]`).value) > 0;
+                row.querySelector(`[name=${kind}References]`).required = needsReference;
+                row.querySelector('[data-external-reference]').hidden = !needsReference;
             }
         }
         const creditBalancesValid = updatePrizeBalances();
@@ -218,6 +219,7 @@
         const kind = button.dataset.kind;
         const data = new URLSearchParams({
             shiftDate: cashForm.elements.shiftDate.value,
+            scheduleId: cashForm.elements.scheduleId.value,
             revision: cashForm.elements.revision.value,
             __RequestVerificationToken: cashForm.elements.__RequestVerificationToken.value
         });
@@ -302,6 +304,15 @@
             return;
         }
 
+        const fund = event.target.closest('[data-add-fund]');
+        if (fund) {
+            const field = fund.closest('tr').querySelector(`[data-fund="${fund.dataset.addFund}"]`);
+            field.hidden = false;
+            fund.hidden = true;
+            field.querySelector('input').focus();
+            return;
+        }
+
         const saveButton = event.target.closest('.save-entry');
         if (saveButton) { saveEntry(saveButton); return; }
 
@@ -315,6 +326,7 @@
     });
 
     const changed = event => {
+        if (event.target.id === 'closedBy') return;
         const row = event.target.closest('tr');
         if (row?.querySelector('.save-entry')) {
             row.classList.remove('is-saved');
@@ -338,9 +350,58 @@
                 `Saldo pendiente: ${formatMoney(balance)}.${limit} Puede indicar cuánto se rebaja. El efectivo y el rebajo juntos no pueden superar el premio.`);
         }
     });
-    cashForm.addEventListener('submit', () => setDirty(false));
+    const responsible = document.querySelector('#closedBy');
+    const switchShift = document.querySelector('#switch-shift');
+    const finish = document.querySelector('#submit-close');
+    function syncResponsible() {
+        const changed = responsible.value !== responsible.dataset.original;
+        switchShift.hidden = !changed || !responsible.value;
+        finish.disabled = changed;
+    }
+    responsible.addEventListener('change', syncResponsible);
+    syncResponsible();
+    cashForm.addEventListener('submit', event => {
+        if (event.submitter === switchShift && dirty &&
+            !window.confirm('Los cambios sin guardar se descartarán. Los pagos guardados quedarán en el turno actual. ¿Abrir el otro turno?')) {
+            event.preventDefault();
+            return;
+        }
+        setDirty(false);
+    });
 
+    const panels = [...cashForm.querySelectorAll('[data-step-panel]')];
+    const tabs = [...document.querySelectorAll('.cash-steps [data-cash-step]')];
+    let current = 0;
+    function showStep(index, focus = false) {
+        current = index;
+        for (const [i, panel] of panels.entries()) panel.hidden = i !== index;
+        for (const [i, tab] of tabs.entries()) {
+            tab.classList.toggle('is-visited', i < index);
+            if (i === index) tab.setAttribute('aria-current', 'step');
+            else tab.removeAttribute('aria-current');
+        }
+        if (focus) {
+            panels[index].querySelector('h2').tabIndex = -1;
+            panels[index].querySelector('h2').focus({ preventScroll: true });
+            panels[index].scrollIntoView({ block: 'start' });
+        }
+    }
+
+    document.addEventListener('click', event => {
+        const control = event.target.closest('[data-cash-step]');
+        if (!control) return;
+        showStep(Number(control.dataset.cashStep), true);
+    });
+    showStep(Number(cashForm.dataset.initialStep) || 0);
+
+    let revealingInvalid = false;
     cashForm.addEventListener('invalid', event => {
+        const panel = event.target.closest('[data-step-panel]');
+        if (!revealingInvalid && panel) {
+            revealingInvalid = true;
+            if (Number(panel.dataset.stepPanel) !== current) showStep(Number(panel.dataset.stepPanel));
+            queueMicrotask(() => { revealingInvalid = false; });
+        }
         const row = event.target.closest('tr[hidden]');
         if (row) row.hidden = false;
     }, true);

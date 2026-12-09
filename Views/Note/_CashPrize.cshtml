@@ -51,11 +51,15 @@
     </td>
     <td>
         <div class="cash-split">
-            <label>Fondo de proveedores <input name="prizeFund" type="number" min="0" step="0.01" class="form-control" value="@Model.FromProviderFund.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
-            <label>Otro fondo <input name="prizeExternal" type="number" min="0" step="0.01" class="form-control" value="@Model.ExternalAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
-            <label>Caja principal <input name="prizeCash" type="number" min="0" step="0.01" class="form-control" value="@Model.FromMainCash.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
+            <label class="cash-fund-field">Fondo de proveedores <input name="prizeFund" type="number" min="0" step="0.01" class="form-control" value="@Model.FromProviderFund.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
+            <label class="cash-fund-field" data-fund="external" hidden="@(Model.ExternalAmount == 0)">Otro fondo <input name="prizeExternal" type="number" min="0" step="0.01" class="form-control" value="@Model.ExternalAmount.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
+            <label class="cash-fund-field" data-fund="cash" hidden="@(Model.FromMainCash == 0)">Caja principal <input name="prizeCash" type="number" min="0" step="0.01" class="form-control" value="@Model.FromMainCash.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
         </div>
-        <label class="form-label mt-2 w-100">Referencia del otro fondo <input name="prizeReferences" class="form-control" value="@Model.ExternalReference" /></label>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            <button class="btn btn-sm btn-link p-0" type="button" data-add-fund="external" hidden="@(Model.ExternalAmount > 0)">Añadir otro fondo</button>
+            <button class="btn btn-sm btn-link p-0" type="button" data-add-fund="cash" hidden="@(Model.FromMainCash > 0)">Añadir caja principal</button>
+        </div>
+        <label class="form-label mt-2 w-100" data-external-reference hidden="@(Model.ExternalAmount == 0)">Referencia del otro fondo <input name="prizeReferences" class="form-control" value="@Model.ExternalReference" /></label>
         <label class="form-label w-100">Rebajo a la deuda <input name="prizeOffsets" type="number" min="0" step="0.01" class="form-control" value="@Model.DebtOffset.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
     </td>
     <td><button type="button" class="btn btn-sm btn-outline-danger remove-row">Quitar premio</button></td>
