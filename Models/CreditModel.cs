@@ -23,6 +23,9 @@ namespace LaLlamaDelBosque.Models
         public DateTime CreatedDate { get; set; } = DateTime.Now;
         public string Description { get; set; } = "";
         public double Amount { get; set; }
+        public int? CashCloseId { get; set; }
+        public int? CashNoteId { get; set; }
+        public bool IsCashLinked => CashCloseId.HasValue || CashNoteId.HasValue;
 
     }
     public class CreditSummary

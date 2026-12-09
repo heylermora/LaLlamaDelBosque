@@ -9,6 +9,8 @@
 
 @{
     ViewData["Title"] = "Premios";
+    var paidPrizes = (ILookup<string, (CashRegisterClose Close, CashPrize Prize)>)ViewBag.PaidPrizes;
+    var openAwardId = ViewBag.OpenAwardId as int?;
     var availableAwardLotteries = ViewBag.AvailableAwardLotteries as Dictionary<int, List<Lottery>> ?? new Dictionary<int, List<Lottery>>();
     var scrapingSources = ViewBag.ScrapingSources as Dictionary<string, List<ScrapingSourceConfiguration>> ?? new Dictionary<string, List<ScrapingSourceConfiguration>>();
     var sourceLabels = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
@@ -70,6 +72,8 @@
             <div>@successMessage</div>
         </div>
     }
+
+    @if(TempData["LinkedAwardError"] is string linkedError) { <p class="alert alert-warning" role="alert">@linkedError</p> }
 
     @if (TempData["ErrorMessage"] is string errorMessage)
     {
@@ -161,14 +165,15 @@
                 var collapseId = $"flush-collapse-{item.Id}";
                 var headingId = $"flush-heading-{item.Id}";
                 var cardId = $"award-card-{item.Id}";
+                var expanded = item.Id == openAwardId;
 
                 <div class="accordion-item border-0 rounded-4 shadow-sm mb-3 overflow-hidden" id="@cardId">
                     <h2 class="accordion-header" id="@headingId">
-                        <button class="accordion-button collapsed bg-white px-3 px-md-4 py-3 shadow-none"
+                        <button class="accordion-button @(!expanded ? "collapsed" : "") bg-white px-3 px-md-4 py-3 shadow-none"
                                 type="button"
                                 data-bs-toggle="collapse"
                                 data-bs-target="#@collapseId"
-                                aria-expanded="false"
+                                aria-expanded="@(expanded ? "true" : "false")"
                                 aria-controls="@collapseId">
                             <div class="d-flex align-items-center gap-3 w-100">
                                 <div class="rounded-circle bg-warning bg-opacity-25 d-flex align-items-center justify-content-center flex-shrink-0"
@@ -185,7 +190,7 @@
                     </h2>
 
                     <div id="@collapseId"
-                         class="accordion-collapse collapse"
+                         class="accordion-collapse collapse @(expanded ? "show" : "")"
                          aria-labelledby="@headingId"
                          data-bs-parent="#awardsAccordion">
                         <div class="accordion-body bg-body-tertiary p-3 p-md-4">
@@ -254,12 +259,16 @@
                                         <tbody>
                                             @foreach (var line in item.AwardLines)
                                             {
+                                                var payments = paidPrizes[LaLlamaDelBosque.Services.CashAwardLinks.Key(item.Id, line.Order)].ToList();
+                                                @if(payments.Count == 0)
+                                                {
                                                 <tr id="editPartial-@item.Id-@line.Order" style="display:none;">
                                                     <td colspan="10" class="bg-light">
                                                         <partial name="_Edit" model="@new AwardConnectionModel() { AwardId = item.Id, AwardLine = line }" />
                                                     </td>
                                                 </tr>
 
+                                                }
                                                 <tr>
                                                     <td class="fw-semibold">@line.Order</td>
                                                     <td>@line.Description</td>
@@ -280,11 +289,29 @@
                                                         </span>
                                                     </td>
                                                     <td class="text-center">
+                                                        @if(payments.Count > 0)
+                                                        {
+                                                            <details class="text-start">
+                                                                <summary>@payments.Count en Caja · @payments.Sum(payment => payment.Prize.CashPaid + payment.Prize.DebtOffset).ToCRC()</summary>
+                                                                <ul class="list-unstyled mb-0">
+                                                                @foreach(var payment in payments)
+                                                                {
+                                                                    <li><a asp-controller="Note" asp-action="Index" asp-route-shiftDate="@payment.Close.ShiftDate.ToString("yyyy-MM-dd")" asp-route-closeId="@payment.Close.Id">
+                                                                        Cierre #@payment.Close.Id · @payment.Prize.CashPaid.ToCRC() en efectivo
+                                                                        @if(payment.Prize.DebtOffset > 0) { <span> · @payment.Prize.DebtOffset.ToCRC() a deuda</span> }
+                                                                    </a></li>
+                                                                }
+                                                                </ul>
+                                                            </details>
+                                                        }
+                                                        else
+                                                        {
                                                         <button type="button"
                                                                 class="btn btn-sm btn-outline-dark d-inline-flex align-items-center justify-content-center"
                                                                 onclick="showPartial('editPartial-@item.Id-@line.Order')">
                                                             <span class="material-icons" style="font-size:18px;">edit</span>
                                                         </button>
+                                                        }
                                                     </td>
                                                 </tr>
                                             }

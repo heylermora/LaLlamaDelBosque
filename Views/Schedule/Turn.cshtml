@@ -1,138 +1,158 @@
-﻿<link href="https://fonts.googleapis.com/icon?family=Material+Icons" rel="stylesheet">
-
-@model IEnumerable<LaLlamaDelBosque.Models.Schedule>
-@using LaLlamaDelBosque.Utils
+@model IEnumerable<Schedule>
 @using System.Globalization
-
+@using LaLlamaDelBosque.Utils
 @{
-    ViewData["Title"] = "Turnos";
-    var selectedDate = ViewBag.ShiftDate as string ?? DateTime.Today.ToString("yyyy-MM-dd");
-    var date = DateTime.TryParse(selectedDate, out var parsedDate) ? parsedDate : DateTime.Today;
+    ViewData["Title"] = "Calendario de turnos";
+    var date = (DateTime)ViewBag.ShiftDate;
+    var selected = date.ToString("yyyy-MM-dd");
+    var now = (DateTime)ViewBag.Now;
     var month = new DateTime(date.Year, date.Month, 1);
-    var previousMonth = month.AddMonths(-1).ToString("yyyy-MM-dd");
-    var nextMonth = month.AddMonths(1).ToString("yyyy-MM-dd");
-    var calendarStart = month.AddDays(-(int)month.DayOfWeek);
-    var dailyClosings = ViewBag.DailyClosings as List<CashRegisterClose> ?? new List<CashRegisterClose>();
-    var closingCounts = ViewBag.ClosingCounts as Dictionary<DateTime, int> ?? new Dictionary<DateTime, int>();
+    var first = month.AddDays(-(int)month.DayOfWeek);
+    var culture = new CultureInfo("es-CR");
+    var calendar = (Dictionary<DateTime,List<Schedule>>)ViewBag.CalendarSchedules;
+    var closings = (List<CashRegisterClose>)ViewBag.DailyClosings;
+    var dayNotes = (List<Note>)ViewBag.DayNotes;
+    var prizeDrafts = (double)ViewBag.DayPrizeDrafts;
+    var providerDrafts = (List<ProviderExpense>)ViewBag.DayProviderDrafts;
+    var editable = (HashSet<int>)ViewBag.Editable;
+    var pending = (Dictionary<int,DateTime>)ViewBag.PendingExits;
 }
-
 <div class="container py-3">
-    <div class="d-flex flex-column flex-lg-row justify-content-between align-items-lg-center gap-3 mb-4">
-        <div>
-            <h1 class="display-6 mb-1">Turnos del día</h1>
-            <p class="text-muted mb-0">Cambia el día para revisar o cerrar turnos pendientes de fechas específicas.</p>
-        </div>
-        <form asp-controller="Schedule" asp-action="Turn" method="get" class="card border-0 shadow-sm">
-            <div class="card-body p-2 d-flex gap-2 align-items-center">
-                <label class="visually-hidden" for="shiftDate">Turno / día</label>
-                <input id="shiftDate" name="shiftDate" type="date" class="form-control" value="@selectedDate" />
-                <button class="btn btn-dark d-inline-flex align-items-center gap-1" type="submit">
-                    <span class="material-icons" style="font-size:18px;">calendar_month</span>
-                    Ver
-                </button>
-            </div>
-        </form>
-    </div>
+    <h1 class="display-6 mb-3">Calendario de turnos</h1>
+    @if(TempData["ScheduleError"] is string error) { <p class="alert alert-danger" role="alert">@error</p> }
+    @if(TempData["ScheduleSuccess"] is string success) { <p class="alert alert-success" role="status">@success</p> }
 
-    @if(!Model.Any())
-    {
-        <div class="alert alert-info border-0 shadow-sm" role="alert">
-            No hay turnos pendientes para este día.
+    <section class="card card-body mb-4" aria-label="Calendario mensual">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <a class="btn btn-outline-secondary" asp-action="Turn" asp-route-shiftDate="@month.AddMonths(-1).ToString("yyyy-MM-dd")" aria-label="Mes anterior">‹</a>
+            <h2 class="h5 mb-0 text-capitalize">@month.ToString("MMMM yyyy", culture)</h2>
+            <a class="btn btn-outline-secondary" asp-action="Turn" asp-route-shiftDate="@month.AddMonths(1).ToString("yyyy-MM-dd")" aria-label="Mes siguiente">›</a>
         </div>
-    }
-    else
-    {
-        <div class="row row-cols-1 row-cols-lg-2 g-3">
-            @foreach(var item in Model)
+        <div class="calendar-weekdays">
+            @foreach(var dayName in new[] { "Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb" }) { <span>@dayName</span> }
+        </div>
+        <form asp-action="Copy" method="post" id="calendar-copy-form" hidden>
+            <input type="hidden" name="sourceDate" />
+            <input type="hidden" name="targetDate" />
+        </form>
+        <div class="alert alert-info py-2" id="calendar-paste-status" hidden>
+            <span role="status"></span>
+            <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="calendar-cancel-copy">Cancelar</button>
+        </div>
+        <div class="calendar-days shift-calendar">
+            @for(var index = 0; index < 42; index++)
             {
-                <div class="col">
-                    <div class="card border-0 shadow-sm h-100">
-                        <div class="card-body">
-                            <div class="d-flex justify-content-between align-items-start gap-3 mb-3">
-                                <div>
-                                    <div class="small text-muted text-uppercase">Colaborador</div>
-                                    <h4 class="mb-0">@item.Name</h4>
-                                </div>
-                                <span class="badge text-bg-warning">Pendiente</span>
-                            </div>
-                            <div class="row g-3">
-                                <div class="col-6">
-                                    <div class="small text-muted">Entrada</div>
-                                    <div class="fw-semibold">@item.CreatedDate.ToShortTimeString()</div>
-                                </div>
-                                <div class="col-6">
-                                    <div class="small text-muted">Hasta ahora</div>
-                                    <div class="fw-semibold">@item.FinishDate.ToShortTimeString()</div>
-                                </div>
-                                <div class="col-6">
-                                    <div class="small text-muted">Horas</div>
-                                    <div class="h5 mb-0">@item.Hours</div>
-                                </div>
-                                <div class="col-6">
-                                    <div class="small text-muted">Salario</div>
-                                    <div class="h5 mb-0">@item.Salary.ToCRC()</div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="card-footer bg-white border-0 pt-0">
-                            <button type="button" class="btn btn-success w-100 d-inline-flex justify-content-center align-items-center gap-2" onclick="location.href='@Url.Action("Finish", "Schedule", new { Id = item.Id })'">
-                                <span class="material-icons">check_circle</span>
-                                Terminar turno
+                var day = first.AddDays(index);
+                var dayText = day.ToString("yyyy-MM-dd");
+                <div class="calendar-day @(day.Month != month.Month ? "outside" : "") @(day == date ? "selected" : "")">
+                    <div class="calendar-day-actions">
+                        <a class="shift-day-number" asp-action="Create" asp-route-shiftDate="@dayText"
+                           aria-label="Crear horario el @day.ToString("D", culture)">@day.Day <span aria-hidden="true">+</span></a>
+                        <a class="calendar-tool" asp-action="Turn" asp-route-shiftDate="@dayText" asp-fragment="day-shifts"
+                           aria-label="Consultar el @day.ToString("D", culture)" title="Consultar día"><span class="material-icons" aria-hidden="true">visibility</span></a>
+                        @if(calendar.ContainsKey(day))
+                        {
+                            <button type="button" class="calendar-tool" data-copy-date="@dayText" aria-label="Copiar horarios del @day.ToString("D", culture)" title="Copiar horarios">
+                                <span class="material-icons" aria-hidden="true">content_copy</span>
                             </button>
-                        </div>
+                        }
                     </div>
+                    <button type="button" class="calendar-paste" data-paste-date="@dayText" hidden
+                            aria-label="Pegar horarios el @day.ToString("D", culture)"><span>@day.Day</span><span class="material-icons" aria-hidden="true">content_paste</span></button>
+                    @if(calendar.TryGetValue(day, out var shifts))
+                    {
+                        @foreach(var shift in shifts)
+                        {
+                            <a class="shift-calendar-event @(shift.IsCompleted ? "is-closed" : "")" asp-action="Turn" asp-route-shiftDate="@dayText" asp-fragment="shift-@shift.Id">
+                                <time>@shift.CreatedDate.ToString("HH:mm")</time> @shift.Name
+                            </a>
+                        }
+                    }
                 </div>
             }
         </div>
-    }
+        <p class="form-text mb-0">Use el + para crear un horario, el icono de consulta para ver el día y el de copiar para pegar sus horarios en otra fecha.</p>
+    </section>
 
-    <section class="card border-0 shadow-sm mt-4">
-        <div class="card-body p-4">
-            <div class="d-flex flex-column flex-md-row justify-content-between align-items-md-center gap-2 mb-3">
-                <div>
-                    <h2 class="h5 mb-1">Historial de cierres de caja</h2>
-                    <p class="text-muted small mb-0">Seleccione un día y luego el cierre que desea consultar o editar.</p>
-                </div>
-                <div class="btn-group">
-                    <a class="btn btn-outline-secondary" asp-action="Turn" asp-route-shiftDate="@previousMonth">‹</a>
-                    <span class="btn btn-light disabled text-capitalize">@month.ToString("MMMM yyyy", new CultureInfo("es-CR"))</span>
-                    <a class="btn btn-outline-secondary" asp-action="Turn" asp-route-shiftDate="@nextMonth">›</a>
-                </div>
-            </div>
-
-            <div class="closing-calendar mb-4">
-                <div class="calendar-weekdays">
-                    @foreach(var dayName in new[] { "Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb" }) { <span>@dayName</span> }
-                </div>
-                <div class="calendar-days">
-                    @for(var index = 0; index < 42; index++) {
-                        var day = calendarStart.AddDays(index);
-                        var closeCount = closingCounts.GetValueOrDefault(day.Date);
-                        <a asp-action="Turn" asp-route-shiftDate="@day.ToString("yyyy-MM-dd")" class="calendar-day @(day.Month != month.Month ? "outside" : "") @(closeCount > 0 ? "closed" : "") @(day.Date == date.Date ? "selected" : "")">
-                            <span>@day.Day</span>
-                            @if(closeCount > 0) { <small>@closeCount @(closeCount == 1 ? "cierre" : "cierres")</small> }
-                        </a>
-                    }
-                </div>
-            </div>
-
-            <div class="d-flex justify-content-between align-items-center mb-2">
-                <h3 class="h6 mb-0">Cierres del @date.ToString("dd MMMM yyyy", new CultureInfo("es-CR"))</h3>
-                <a class="btn btn-sm btn-success" asp-controller="Note" asp-action="Index" asp-route-shiftDate="@selectedDate">+ Crear cierre</a>
-            </div>
-            @if(!dailyClosings.Any()) {
-                <p class="text-muted mb-0">No hay cierres guardados para este día.</p>
-            } else {
-                <div class="list-group">
-                    @foreach(var close in dailyClosings) {
-                        var closeTime = close.ClosedAt == default ? $"Cierre #{close.Id}" : close.ClosedAt.ToString("hh:mm tt", CultureInfo.InvariantCulture);
-                        <a class="list-group-item list-group-item-action d-flex justify-content-between align-items-center" asp-controller="Note" asp-action="Index" asp-route-shiftDate="@selectedDate" asp-route-closeId="@close.Id">
-                            <span><strong>@closeTime</strong><span class="text-muted ms-2">@(string.IsNullOrWhiteSpace(close.ClosedBy) ? "Sin responsable" : close.ClosedBy)</span></span>
-                            <span class="badge text-bg-dark">Ver o editar</span>
-                        </a>
-                    }
+    <section aria-labelledby="day-shifts" class="mb-4">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3">
+            <h2 id="day-shifts" class="h5 mb-0">Turnos del @date.ToString("d 'de' MMMM", culture)</h2>
+            <a class="btn btn-outline-primary btn-sm" asp-action="Create" asp-route-shiftDate="@selected">Nuevo horario</a>
+        </div>
+        @if(!Model.Any())
+        {
+            <p class="text-muted">No hay horarios para este día. El desglose está disponible para consulta.</p>
+        }
+        <div class="row row-cols-1 row-cols-lg-2 g-3">
+            @foreach(var shift in Model)
+            {
+                var future = shift.CreatedDate >= now;
+                var hasPending = pending.TryGetValue(shift.Id, out var exit);
+                var closing = closings.FirstOrDefault(close => close.ScheduleId == shift.Id);
+                var suggested = hasPending ? exit : shift.FinishDate < now ? shift.FinishDate : now;
+                var status = shift.IsCompleted ? "Finalizado" : hasPending ? "Pendiente de cerrar caja" : future ? "Programado" : "Pendiente de salida";
+                <div class="col" id="shift-@shift.Id">
+                    <article class="card card-body h-100">
+                        <div class="d-flex flex-wrap justify-content-between gap-2">
+                            <h3 class="h6 mb-0">@shift.Name</h3>
+                            <span class="badge @(shift.IsCompleted ? "text-bg-success" : "text-bg-secondary")">@status</span>
+                        </div>
+                        <p class="my-2">
+                            @shift.CreatedDate.ToString("HH:mm") – @shift.FinishDate.ToString(shift.FinishDate.Date == date ? "HH:mm" : "dd/MM HH:mm")
+                            · @shift.Hours h @(shift.IsCompleted ? "trabajadas" : "programadas")
+                        </p>
+                        @if(!shift.IsCompleted && !future)
+                        {
+                            <a class="btn btn-outline-primary align-self-start mb-2" asp-controller="Note" asp-action="Movements"
+                               asp-route-shiftDate="@selected" asp-route-scheduleId="@shift.Id">Registrar movimientos</a>
+                            <form asp-action="Finish" asp-route-id="@shift.Id" method="post" class="mb-2">
+                                <label class="form-label" for="exit-@shift.Id">Hora de salida real</label>
+                                <div class="input-group">
+                                    <input id="exit-@shift.Id" name="exitTime" type="time" class="form-control"
+                                           value="@(suggested.Date == shift.FinishDate.Date && suggested > shift.CreatedDate ? suggested.ToString("HH:mm") : null)" required />
+                                    <button type="submit" class="btn btn-success">Pasar a Caja</button>
+                                </div>
+                                <span class="form-text">En un turno nocturno, una hora anterior a la entrada se registra para el día siguiente. El turno finaliza al guardar el cierre de caja.</span>
+                            </form>
+                        }
+                        @if(editable.Contains(shift.Id))
+                        {
+                            <div class="d-flex align-items-center gap-3">
+                                <a asp-action="Create" asp-route-id="@shift.Id">Editar horario</a>
+                                <form asp-action="Delete" asp-route-id="@shift.Id" method="post" onsubmit="return confirm('¿Eliminar este horario?')">
+                                    <button class="btn btn-sm btn-link text-danger" type="submit">Eliminar</button>
+                                </form>
+                            </div>
+                        }
+                        @if(closing is not null)
+                        {
+                            <a asp-controller="Note" asp-action="Index" asp-route-shiftDate="@selected" asp-route-closeId="@closing.Id">Ver cierre de caja</a>
+                        }
+                    </article>
                 </div>
             }
         </div>
     </section>
+    <section id="closing-history" class="card card-body">
+        <h2 class="h5">Desglose de caja del día</h2>
+        <div class="row row-cols-2 row-cols-md-3 g-3 my-1">
+            <div><small>Cobros SINPE</small><strong class="d-block">@dayNotes.Where(note => note.PaymentMethod == NotePaymentMethod.SINPE).Sum(note => note.Value).ToCRC()</strong></div>
+            <div><small>Cobros con tarjeta</small><strong class="d-block">@dayNotes.Where(note => note.PaymentMethod == NotePaymentMethod.Tarjeta).Sum(note => note.Value).ToCRC()</strong></div>
+            <div><small>Pagos a proveedores</small><strong class="d-block">@((closings.Sum(close => close.ProviderTotal) + providerDrafts.Sum(payment => payment.Amount)).ToCRC())</strong></div>
+            <div><small>Premios en efectivo</small><strong class="d-block">@((closings.Sum(close => close.PrizePayments) + prizeDrafts).ToCRC())</strong></div>
+            <div><small>Efectivo guardado aparte</small><strong class="d-block">@closings.Sum(close => close.CashRemoved).ToCRC()</strong></div>
+            <div><small>Último fondo que queda en caja</small><strong class="d-block">@(closings.LastOrDefault()?.FinalCash.ToCRC() ?? "—")</strong></div>
+        </div>
+        <p class="text-muted small">Los cobros y los pagos incluyen los movimientos guardados en turnos pendientes.</p>
+        <h3 class="h6">Cierres guardados</h3>
+        @if(closings.Count == 0) { <p class="text-muted mb-0">Aún no hay cierres guardados.</p> }
+        @foreach(var close in closings)
+        {
+            <a class="py-2" asp-controller="Note" asp-action="Index" asp-route-shiftDate="@selected" asp-route-closeId="@close.Id">
+                Cierre #@close.Id · @close.ClosedBy
+            </a>
+        }
+    </section>
 </div>
+
+@section Scripts { <script src="~/js/shift-calendar.js" asp-append-version="true"></script> }

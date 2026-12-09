@@ -785,3 +785,88 @@ span.material-icons.star {
     opacity: 0 !important;
     pointer-events: none;
 }
+
+.operations-page .cash-optional-table:not(:has(tbody tr)) {
+    display: none;
+}
+
+.operations-page section[id^="cash-"],
+#closing-history {
+    scroll-margin-top: 1rem;
+}
+
+.shift-calendar { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.shift-calendar .calendar-day { gap: .25rem; min-width: 0; }
+.shift-day-number { display: flex; justify-content: space-between; font-weight: 600; text-decoration: none; }
+.shift-calendar-event { display: block; padding: .15rem .3rem; border-radius: .25rem; color: #164c37; background: #e4f3eb; overflow-wrap: anywhere; font-size: .8rem; }
+.shift-calendar-event.is-closed { background: #e8edf1; color: #354251; }
+@media (max-width: 480px) {
+    .shift-calendar .calendar-day { padding: .25rem; }
+    .shift-calendar-event { padding: .12rem; font-size: .7rem; }
+    .shift-calendar-event time { display: block; }
+}
+
+.cash-split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
+.cash-split label { font-size: .82rem; }
+.cash-entries td:first-child { min-width: 12rem; }
+.cash-dialog:not([open]) { display: none; }
+.cash-dialog { max-width: min(32rem, calc(100vw - 2rem)); }
+.cash-dialog::backdrop { background: rgb(0 0 0 / 48%); }
+.entry-status { color: #765011; }
+.is-saved .entry-status { color: #176142; }
+@media (max-width: 767px) {
+    .cash-entries, .cash-entries tbody, .cash-entries tr, .cash-entries td { display: block; width: 100%; }
+    .cash-entries tr { border: 1px solid #dce4df; border-radius: .5rem; margin-bottom: .75rem; padding: .45rem; }
+    .cash-entries td { min-width: 0; border: 0; }
+    .cash-split { grid-template-columns: repeat(auto-fit, minmax(7rem, 1fr)); }
+}
+
+.calendar-day-actions { display: flex; align-items: center; flex-wrap: wrap; gap: .2rem; }
+.calendar-day-actions .shift-day-number { margin-inline-end: auto; gap: .2rem; }
+.calendar-tool { border: 0; background: transparent; color: var(--primary); display: inline-flex; padding: .15rem; }
+.calendar-tool .material-icons, .calendar-paste .material-icons { font-size: 1rem; }
+.calendar-paste { border: 1px dashed currentColor; border-radius: .4rem; background: #edf6ff; color: #163d78; display: flex; justify-content: space-between; align-items: center; gap: .1rem; padding: .35rem .2rem; }
+.calendar-paste[hidden], .is-pasting .calendar-day-actions, .is-pasting .shift-calendar-event { display: none; }
+.calendar-paste:disabled { opacity: .45; }
+
+.cash-back-link { display: inline-flex; align-items: center; gap: .35rem; }
+.cash-back-link .material-icons { font-size: 1.1rem; }
+.cash-steps ol { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; padding: 0; margin: 0; list-style: none; }
+.cash-steps li { display: flex; min-width: 0; }
+.cash-steps button { display: flex; align-items: center; justify-content: center; gap: .35rem; width: 100%; padding: .65rem .35rem; border: 1px solid #dbe5f0; border-radius: .7rem; color: #334964; background: #f6f9fc; font-weight: 600; font-size: .88rem; }
+.cash-steps button .material-icons { font-size: 1.15rem; }
+.cash-steps [aria-current] { color: #1649a5; background: #e6efff; border-color: #6e9deb; }
+.cash-steps .is-visited { color: #146247; background: #eef8f3; }
+.operations-page [data-step-panel][hidden] { display: none; }
+.cash-help { position: relative; }
+.cash-help summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; color: #174f9e; border-radius: 50%; padding: .2rem; background: #eaf2ff; }
+.cash-help summary::-webkit-details-marker { display: none; }
+.cash-help p { position: absolute; z-index: 5; padding: .75rem; margin: .25rem 0; width: min(16rem, 58vw); color: #203b5d; border: 1px solid #cad9ec; border-radius: .5rem; background: white; box-shadow: 0 .25rem .65rem #163d7820; }
+.cash-fund-field[hidden], [data-add-fund][hidden], [data-external-reference][hidden] { display: none; }
+.cash-split { display: flex; flex-wrap: wrap; gap: .5rem; }
+.cash-split label { flex: 1 1 7.5rem; }
+.cash-sinpe-table td { vertical-align: middle; padding-block: .5rem; }
+.cash-sinpe-table .action-column, .cash-row-actions { min-width: 9.5rem; }
+.cash-row-actions .btn { white-space: nowrap; }
+.cash-row-actions .entry-status { font-size: .78rem; }
+.cash-entry.is-saved .save-entry { display: none; }
+.cash-entries td { vertical-align: top; }
+.cash-optional-table { overflow: visible; }
+.operations-page .cash-entries td:has(.searchable-select) { width: 25%; }
+@media (max-width: 767px) {
+    .operations-page .cash-entries td:has(.searchable-select) { width: 100%; }
+    .cash-steps button { flex-direction: column; font-size: .75rem; }
+}
+
+.operations-page #cash-expenses.card { overflow: visible; }
+.operations-page .cash-entries .searchable-select__panel { z-index: 25; }
+
+.calendar-tool, .calendar-paste .material-icons { flex-shrink: 0; }
+.calendar-tool .material-icons, .calendar-paste .material-icons { display: inline-block; width: 1em; height: 1em; overflow: hidden; }
+.cash-steps .material-icons, .cash-help .material-icons, .cash-back-link .material-icons { width: 1em; height: 1em; overflow: hidden; flex-shrink: 0; }
+
+.is-pasting .calendar-day { min-height: 3.25rem; padding: .15rem; }
+.calendar-paste { flex: 1; width: 100%; }
+
+.movement-tabs ol { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.operations-page [data-movement-panel][hidden] { display: none; }

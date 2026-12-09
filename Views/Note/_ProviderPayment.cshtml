@@ -1,0 +1,32 @@
+@model ProviderExpense
+@using System.Globalization
+@{
+    var quick = ViewBag.SelectedCloseId is null;
+}
+<tr class="cash-entry @(Model.Id.HasValue ? "is-saved" : "")">
+    <td>
+        <input type="hidden" name="providerIds" value="@Model.Id" />
+        <label class="form-label w-100">Proveedor
+            <input name="providerNames" class="form-control" value="@Model.Name" required />
+        </label>
+    </td>
+    <td>
+        <div class="cash-split">
+            <label class="cash-fund-field">Fondo de proveedores <input name="providerFund" type="number" min="0" step="0.01" class="form-control" value="@Model.FromProviderFund.ToString(CultureInfo.InvariantCulture)" /></label>
+            <label class="cash-fund-field" data-fund="external" hidden="@(Model.FromExternal == 0)">Otro fondo <input name="providerExternal" type="number" min="0" step="0.01" class="form-control" value="@Model.FromExternal.ToString(CultureInfo.InvariantCulture)" /></label>
+            <label class="cash-fund-field" data-fund="cash" hidden="@(Model.FromMainCash == 0)">Caja principal <input name="providerCash" type="number" min="0" step="0.01" class="form-control" value="@Model.FromMainCash.ToString(CultureInfo.InvariantCulture)" /></label>
+        </div>
+        <div class="d-flex flex-wrap gap-2 mt-2">
+            <button class="btn btn-sm btn-link p-0" type="button" data-add-fund="external" hidden="@(Model.FromExternal > 0)">Añadir otro fondo</button>
+            <button class="btn btn-sm btn-link p-0" type="button" data-add-fund="cash" hidden="@(Model.FromMainCash > 0)">Añadir caja principal</button>
+        </div>
+        <label class="form-label mt-2 w-100" data-external-reference hidden="@(Model.FromExternal == 0)">Referencia del otro fondo
+            <input name="providerReferences" class="form-control" value="@Model.Reference" placeholder="Ej. monedas del fondo auxiliar" />
+        </label>
+    </td>
+    <td>
+        @if(quick) { <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Provider">Guardar pago</button> }
+        <button type="button" class="btn btn-sm btn-outline-danger remove-row">Quitar pago</button>
+        <p class="small mb-0 mt-2 entry-status" role="status">@(Model.Id.HasValue ? "Guardado" : "Sin guardar")</p>
+    </td>
+</tr>

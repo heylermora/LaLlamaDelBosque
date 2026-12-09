@@ -10,6 +10,7 @@ namespace LaLlamaDelBosque.Models
     public class Schedule
     {
         public int Id { get; set; }
+        public int? WorkerId { get; set; }
 
         [Required(ErrorMessage = "El campo es requerido.")]
         public string Name { get; set; } = "";

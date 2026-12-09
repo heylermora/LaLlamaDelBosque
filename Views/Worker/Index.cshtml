@@ -1,0 +1,39 @@
+@model IEnumerable<Worker>
+@{
+    ViewData["Title"] = "Colaboradores";
+}
+
+<div class="container py-3">
+    <h1 class="display-6">Colaboradores</h1>
+    <p>Las personas activas pueden asignarse a horarios y cierres de caja.</p>
+    @if(TempData["WorkerError"] is string error) { <p class="alert alert-danger" role="alert">@error</p> }
+    @if(TempData["WorkerSuccess"] is string success) { <p class="alert alert-success" role="status">@success</p> }
+
+    <form asp-action="Save" method="post" class="card card-body mb-4">
+        <input type="hidden" name="isActive" value="true" />
+        <div class="row g-2 align-items-end">
+            <div class="col-sm"><label class="form-label" for="new-worker">Nombre de la persona</label>
+                <input id="new-worker" name="name" maxlength="100" class="form-control" required />
+            </div>
+            <div class="col-sm-auto"><button type="submit" class="btn btn-primary">Agregar colaborador</button></div>
+        </div>
+    </form>
+    @foreach(var worker in Model)
+    {
+        <form asp-action="Save" method="post" class="card card-body mb-2">
+            <input type="hidden" name="id" value="@worker.Id" />
+            <div class="row g-2 align-items-end">
+                <div class="col-sm"><label class="form-label" for="name-@worker.Id">Nombre</label>
+                    <input id="name-@worker.Id" name="name" value="@worker.Name" maxlength="100" class="form-control" required />
+                </div>
+                <div class="col-sm-4"><label class="form-label" for="active-@worker.Id">Estado</label>
+                    <select id="active-@worker.Id" name="isActive" class="form-select">
+                        <option value="true" selected="@worker.IsActive">Activo</option>
+                        <option value="false" selected="@(!worker.IsActive)">Inactivo</option>
+                    </select>
+                </div>
+                <div class="col-sm-auto"><button type="submit" class="btn btn-outline-primary" aria-label="Guardar a @worker.Name">Guardar</button></div>
+            </div>
+        </form>
+    }
+</div>

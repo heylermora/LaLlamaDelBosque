@@ -23,15 +23,11 @@
                         <li class="nav-item">
                             <a class="nav-link" asp-area="" asp-controller="Credit" asp-action="Index">Cobros y créditos de clientes</a>
                         </li>
-                        <li class="nav-item dropdown">
-                            <a class="nav-link dropdown-toggle" asp-area="" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                                Caja y turnos
-                            </a>
-                            <ul class="dropdown-menu">
-                                <li><a class="dropdown-item" asp-area="" asp-controller="Note" asp-action="Index">Registrar pagos y cerrar caja</a></li>
-                                <li><a class="dropdown-item" asp-area="" asp-controller="Schedule" asp-action="Turn">Turnos e historial de cierres</a></li>
-                                <li><a class="dropdown-item" asp-area="" asp-controller="Schedule" asp-action="Index">Administrar horarios de trabajo</a></li>
-                            </ul>
+                        <li class="nav-item">
+                            <a class="nav-link" asp-area="" asp-controller="Schedule" asp-action="Turn">Caja y turnos</a>
+                        </li>
+                        <li class="nav-item">
+                            <a class="nav-link" asp-area="" asp-controller="Worker" asp-action="Index">Colaboradores</a>
                         </li>
                         <li class="nav-item dropdown">
                             <a class="nav-link dropdown-toggle" asp-area="" role="button" data-bs-toggle="dropdown" aria-expanded="false">
