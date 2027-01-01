@@ -26,14 +26,14 @@
     @if(ViewBag.QuickSection is string quickSection && ViewBag.QuickShifts is List<Schedule> quickShifts)
     {
         <section id="choose-quick-shift" class="card card-body mb-4" aria-labelledby="quick-shift-heading">
-            <h2 id="quick-shift-heading" class="h5">@(quickSection switch { "sinpe" => "Registrar SINPE", "premios" => "Pagar premio", _ => "Pagar proveedor" })</h2>
+            <h2 id="quick-shift-heading" class="h5">@(quickSection switch { "movimientos" => "Movimientos", "sinpe" => "Registrar SINPE", "premios" => "Pagar premio", _ => "Pagar proveedor" })</h2>
             @if(quickShifts.Count == 0)
             {
                 <p class="text-muted mb-0">No hay turnos abiertos para hoy. Puedes crear un horario o consultar el calendario.</p>
             }
             else
             {
-                <p class="text-muted mb-2">Elige el turno al que corresponde el pago.</p>
+                <p class="text-muted mb-2">Elige el turno para ver sus movimientos.</p>
                 <div class="d-flex flex-wrap gap-2">
                     @foreach(var shift in quickShifts)
                     {

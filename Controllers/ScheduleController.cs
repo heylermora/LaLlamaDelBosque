@@ -20,7 +20,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
     [HttpGet]
     public IActionResult QuickMovement(string? section)
     {
-        if(section is not ("sinpe" or "proveedores" or "premios"))
+        if(section is not ("sinpe" or "proveedores" or "premios" or "movimientos"))
             return BadRequest();
 
         var candidates = QuickMovementShifts();
@@ -50,7 +50,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         }
 
         ViewBag.Now = Now;
-        if(quick is "sinpe" or "proveedores" or "premios")
+        if(quick is "sinpe" or "proveedores" or "premios" or "movimientos")
         {
             ViewBag.QuickSection = quick;
             ViewBag.QuickShifts = QuickMovementShifts();
