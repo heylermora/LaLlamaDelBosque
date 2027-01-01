@@ -83,7 +83,8 @@ namespace LaLlamaDelBosque.Controllers
             ViewBag.ShiftDate = DayKey(date);
             ViewBag.PendingWorkerName = schedule.Name;
             ViewBag.PendingExit = _cashRegister.PendingShiftExits.TryGetValue(schedule.Id, out var exit) ? exit : (DateTime?)null;
-            ViewBag.Section = section;
+            ViewBag.ActiveSection = section switch { "salidas" or "proveedores" => 1, "premios" => 2, _ => 0 };
+            ViewBag.QuickEntry = section switch { "sinpe" => "sinpe", "proveedores" => "provider", "premios" => "prize", _ => "" };
             ViewBag.CashClose = RecordedMovements(date);
             return View("Movements", PaymentsFor(date, null).OrderBy(note => note.Id).ToList());
         }
@@ -128,23 +129,25 @@ namespace LaLlamaDelBosque.Controllers
             if(!ModelState.IsValid || !OpenShift(date, scheduleId, requireExit: false))
                 return Conflict("Abra los movimientos de un turno activo.");
 
-            var draft = new CashRegisterClose { ShiftDate = date };
-            if(!ReadPrizes(form, draft) || draft.Prizes!.Count != 1)
-                return BadRequest("Revise los importes, el cliente y la referencia de los fondos usados.");
+            if(!TryMoney(form["prizeAmount"], out var amount) || amount <= 0)
+                return BadRequest("Indique el monto del premio.");
             var saved = (_cashRegister.ShiftPrizes.GetValueOrDefault(_scheduleId!.Value) ?? []).ToList();
             var index = prizeId.HasValue ? saved.FindIndex(prize => prize.Id == prizeId) : -1;
             if(prizeId.HasValue && index < 0)
                 return NotFound();
 
-            var payment = draft.Prizes![0];
-            payment.Id = prizeId ?? Guid.NewGuid();
-            if(index >= 0)
-                saved[index] = payment;
-            else
-                saved.Add(payment);
-            draft.Prizes = saved;
+            var payment = index >= 0 ? saved[index] : new CashPrize { Id = Guid.NewGuid() };
+            payment.Name = form["prizeClients"].ToString().Trim();
+            if(payment.CashPaid != amount)
+            {
+                payment.CashPaid = amount;
+                payment.ProviderFundAmount = amount;
+                payment.ExternalAmount = 0;
+                payment.ExternalReference = "";
+            }
+            if(index < 0) saved.Add(payment);
 
-            _cashRegister.ShiftPrizes[_scheduleId!.Value] = draft.Prizes!;
+            _cashRegister.ShiftPrizes[_scheduleId!.Value] = saved;
             SaveCash();
             return Json(new { id = payment.Id });
         }
@@ -215,28 +218,29 @@ namespace LaLlamaDelBosque.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public IActionResult SaveProvider(DateTime shiftDate, int? scheduleId, IFormCollection form)
+        public IActionResult SaveProvider(DateTime shiftDate, int? scheduleId, Guid? providerIds, IFormCollection form)
         {
             if(!ModelState.IsValid || shiftDate == default)
                 return BadRequest("Seleccione una fecha válida.");
             var date = shiftDate.Date;
             if(!OpenShift(date, scheduleId, requireExit: false))
                 return Conflict("Abra los movimientos de un turno activo.");
-            var rows = ReadProviders(form, out var valid);
-            if(!valid || rows.Count != 1)
-                return BadRequest("Indique el proveedor y un monto por fondo. Agregue una referencia si usó un fondo externo.");
-
-            var provider = rows[0];
+            var name = form["providerNames"].ToString().Trim();
+            if(name.Length == 0 || !TryMoney(form["providerAmount"], out var amount) || amount <= 0)
+                return BadRequest("Indique el proveedor y el monto.");
             var saved = ProvidersFor();
-            if(provider.Id.HasValue)
+            var provider = providerIds.HasValue ? saved.FirstOrDefault(p => p.Id == providerIds)
+                : new ProviderExpense { Id = Guid.NewGuid() };
+            if(provider is null) return NotFound();
+            provider.Name = name;
+            if(provider.Amount != amount)
             {
-                var previous = saved.FirstOrDefault(item => item.Id == provider.Id);
-                if(previous is null)
-                    return NotFound();
-                saved.Remove(previous);
+                provider.Amount = amount;
+                provider.ProviderFundAmount = amount;
+                provider.MainCashAmount = provider.ExternalAmount = 0;
+                provider.Reference = "";
             }
-            provider.Id ??= Guid.NewGuid();
-            saved.Add(provider);
+            if(!providerIds.HasValue) saved.Add(provider);
             _cashRegister.ShiftProviders[_scheduleId!.Value] = saved;
             SaveCash();
             return Json(new { id = provider.Id });
@@ -460,76 +464,6 @@ namespace LaLlamaDelBosque.Controllers
             close.ProviderInitialCash = Amount("providerInitialCash");
             close.ProviderFinalCash = Amount("providerFinalCash");
             return valid && !string.IsNullOrWhiteSpace(form["countedCash"]);
-        }
-
-        private static List<ProviderExpense> ReadProviders(IFormCollection form, out bool valid)
-        {
-            var names = form["providerNames"];
-            var funds = form["providerFund"];
-            var external = form["providerExternal"];
-            var cash = form["providerCash"];
-            var references = form["providerReferences"];
-            var ids = form["providerIds"];
-            valid = names.Count == funds.Count && names.Count == external.Count && names.Count == cash.Count
-                && names.Count == references.Count && names.Count == ids.Count;
-            var result = new List<ProviderExpense>();
-            for(var i = 0; i < names.Count; i++)
-            {
-                var name = names[i]?.Trim() ?? "";
-                var reference = i < references.Count ? references[i]?.Trim() ?? "" : "";
-                var amounts = ReadSplit(funds, external, cash, i);
-                valid &= name.Length > 0 && amounts.Valid && amounts.Total > 0 && (amounts.External == 0 || reference.Length > 0);
-                result.Add(new ProviderExpense
-                {
-                    Id = i < ids.Count && Guid.TryParse(ids[i], out var id) ? id : null,
-                    Name = name, Amount = amounts.Total, ProviderFundAmount = amounts.Fund,
-                    ExternalAmount = amounts.External, MainCashAmount = amounts.Cash, Reference = reference
-                });
-            }
-            return result;
-        }
-
-        private static (double Fund, double External, double Cash, double Total, bool Valid) ReadSplit(
-            Microsoft.Extensions.Primitives.StringValues fund, Microsoft.Extensions.Primitives.StringValues external,
-            Microsoft.Extensions.Primitives.StringValues cash, int index)
-        {
-            static bool AmountAt(Microsoft.Extensions.Primitives.StringValues values, int index, out double amount)
-            {
-                amount = 0;
-                return index < values.Count && (string.IsNullOrWhiteSpace(values[index]) || TryMoney(values[index], out amount));
-            }
-
-            var validFund = AmountAt(fund, index, out var fromFund);
-            var validExternal = AmountAt(external, index, out var fromExternal);
-            var validCash = AmountAt(cash, index, out var fromCash);
-            return (fromFund, fromExternal, fromCash, Math.Round(fromFund + fromExternal + fromCash, 2),
-                validFund && validExternal && validCash);
-        }
-
-        private static bool ReadPrizes(IFormCollection form, CashRegisterClose close)
-        {
-            var paid = form["prizeCash"];
-            var funds = form["prizeFund"];
-            var external = form["prizeExternal"];
-            var references = form["prizeReferences"];
-            var clients = form["prizeClients"];
-            var valid = paid.Count == clients.Count && paid.Count == funds.Count && paid.Count == external.Count && paid.Count == references.Count;
-            close.Prizes = new List<CashPrize>();
-            for(var i = 0; i < paid.Count; i++)
-            {
-                var amounts = ReadSplit(funds, external, paid, i);
-                var reference = i < references.Count ? references[i]?.Trim() ?? "" : "";
-                var choice = i < clients.Count ? clients[i] ?? "" : "";
-                valid &= amounts.Valid && amounts.Total > 0 && (amounts.External == 0 || reference.Length > 0);
-                close.Prizes.Add(new CashPrize
-                {
-                    Name = choice.Trim(),
-                    CashPaid = amounts.Total, ProviderFundAmount = amounts.Fund, ExternalAmount = amounts.External,
-                    ExternalReference = reference
-                });
-            }
-            close.PrizePayments = Math.Round(close.Prizes.Sum(prize => prize.CashPaid), 2);
-            return valid;
         }
 
         private static bool TryMoney(string? value, out double amount)

@@ -1,0 +1,20 @@
+@model CashPrize
+<tr class="cash-entry @(Model.Id.HasValue ? "is-saved" : "")">
+    <td>
+        <input type="hidden" name="prizeId" value="@Model.Id" />
+        <label class="form-label w-100">Cliente (opcional) <input class="form-control" name="prizeClients" value="@Model.Name" /></label>
+    </td>
+    <td>
+        <label class="form-label w-100">Monto
+            <input name="prizeAmount" class="form-control" type="number" data-money required min="0.01" step="0.01"
+                   value="@(Model.Id.HasValue ? Model.CashPaid.ToString(System.Globalization.CultureInfo.InvariantCulture) : null)" />
+        </label>
+    </td>
+    <td class="cash-row-actions">
+        <div class="cash-entry-toolbar">
+            <p class="entry-status" role="status">@(Model.Id.HasValue ? "Guardado" : "Sin guardar")</p>
+            <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Prize" aria-label="Guardar pago de premio">Guardar</button>
+            <button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar pago de premio">Quitar</button>
+        </div>
+    </td>
+</tr>

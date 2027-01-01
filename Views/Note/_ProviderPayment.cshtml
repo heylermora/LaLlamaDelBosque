@@ -1,0 +1,23 @@
+@model ProviderExpense
+@using System.Globalization
+<tr class="cash-entry @(Model.Id.HasValue ? "is-saved" : "")">
+    <td>
+        <input type="hidden" name="providerIds" value="@Model.Id" />
+        <label class="form-label w-100">Proveedor
+            <input name="providerNames" class="form-control" value="@Model.Name" required />
+        </label>
+    </td>
+    <td>
+        <label class="form-label w-100">Monto
+            <input name="providerAmount" class="form-control" type="number" data-money required min="0.01" step="0.01"
+                   value="@(Model.Id.HasValue ? Model.Amount.ToString(System.Globalization.CultureInfo.InvariantCulture) : null)" />
+        </label>
+    </td>
+    <td class="cash-row-actions provider-row-actions">
+        <div class="cash-entry-toolbar">
+            <p class="entry-status" role="status">@(Model.Id.HasValue ? "Guardado" : "Sin guardar")</p>
+            <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Provider" aria-label="Guardar pago a proveedor">Guardar</button>
+            <button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar pago a proveedor">Quitar</button>
+        </div>
+    </td>
+</tr>
