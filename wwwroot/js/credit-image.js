@@ -9,6 +9,55 @@
         day: 'numeric', month: 'long', year: 'numeric', timeZone: 'America/Costa_Rica'
     });
 
+    function drawValley(reminder) {
+        const [light, ridge, hill, forest, shade] = reminder
+            ? ['#ffecd8', '#ffcbb7', '#f99f91', '#cd6370', '#853c5a']
+            : ['#e4f4ff', '#b7dafb', '#84baee', '#427ccc', '#204b91'];
+        ctx.save();
+        ctx.beginPath();
+        ctx.roundRect(33, 33, 1014, 842, 37);
+        ctx.clip();
+        const path = (d, fill) => {
+            ctx.fillStyle = fill;
+            ctx.fill(new Path2D(d));
+        };
+        const sky = ctx.createLinearGradient(0, 562, 0, 835);
+        sky.addColorStop(0, '#ffffff00');
+        sky.addColorStop(1, light);
+        ctx.fillStyle = sky;
+        ctx.fillRect(32, 562, 1016, 314);
+        ctx.fillStyle = reminder ? '#ffbc6b' : '#ffdc88';
+        ctx.beginPath();
+        ctx.arc(917, 664, 61, 0, Math.PI * 2);
+        ctx.fill();
+        path('M30 768 Q98 719 215 747 T471 755 L597 711 L661 720 L767 652 L805 649 L889 702 L975 659 L1050 694 V880 H30Z', ridge);
+        path('M415 798 L634 731 L713 703 L769 652 L805 649 L778 679 L789 676 L738 722 L859 704 L941 675 L1050 705 V880 H415Z', hill);
+        path('M30 735 C253 702 350 806 536 790 S819 725 1050 717 L1050 880 H30Z', light);
+        path('M30 753 Q119 719 278 766 T594 819 Q731 768 817 762 T1050 694 V880 H30Z', hill);
+        path('M30 786 C193 739 349 855 560 819 Q792 770 1050 738 V880 H30Z', forest);
+        path('M30 812 Q164 775 362 841 T763 834 Q963 791 1050 790 V880 H30Z', shade);
+
+        const tree = new Path2D('M0 -100 L-12 -69 L-6 -71 L-18 -47 L-10 -50 L-24 -23 L-14 -26 L-28 -7 L-2 -10 V2 H2 V-10 L28 -7 L14 -26 L24 -23 L10 -50 L18 -47 L6 -71 L12 -69 Z');
+        function pine(x, y, scale, fill) {
+            ctx.save();
+            ctx.translate(x, y);
+            ctx.scale(scale, scale);
+            ctx.fillStyle = fill;
+            ctx.fill(tree);
+            ctx.restore();
+        }
+        for (let i = 0; i < 45; i++) {
+            const x = 610 + 10 * i;
+            pine(x, 817 - i * 1.66, .16 + (i * 17 % 13) / 50, forest);
+        }
+        for (const [x, y, height] of [[34,834,1.27],[80,821,.9],[130,829,1.15],[179,826,.61],
+            [214,841,.78],[251,835,.46],[826,842,.55],[870,829,.76],[909,815,.61],
+            [952,825,1.31],[994,819,.92],[1037,825,1.68]]) pine(x, y, height, shade);
+        ctx.translate(105, 12);
+        path('M703 615 Q715 611 724 620 Q731 608 746 609 Q730 614 725 627 Q717 618 703 615 M762 599 Q771 597 778 603 Q783 595 793 595 Q784 598 779 609 Q771 602 762 599', shade);
+        ctx.restore();
+    }
+
     // Share the same typeface and palette as the credit dashboard.
     function draw({client, balance, state}, reminder) {
         const style = getComputedStyle(document.body);
@@ -23,7 +72,7 @@
             : state === 'zero' ? ['Su cuenta está al día.', 'Gracias por su preferencia.']
             : ['Le compartimos el saldo de su cuenta.', 'Si tiene alguna consulta, puede escribirnos.'];
         const today = date.format(new Date());
-        canvas.height = 770;
+        canvas.height = 908;
 
         function box(x, y, w, h, radius, fill, border) {
             ctx.beginPath();
@@ -43,7 +92,8 @@
         }
 
         box(0, 0, canvas.width, canvas.height, 0, color('background'));
-        box(32, 32, 1016, 706, 38, color('surface'), color('border-color'));
+        box(32, 32, 1016, 844, 38, color('surface'), color('border-color'));
+        drawValley(reminder);
         const badge = reminder ? 442 : 386;
         box(85, 82, badge, 72, 36, accent + '10', accent + '40');
         ctx.save();
