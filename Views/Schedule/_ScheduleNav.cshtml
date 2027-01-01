@@ -3,13 +3,10 @@
     var current = ViewContext.RouteData.Values["action"]?.ToString();
     var selected = Model.ToString("yyyy-MM-dd");
 }
-<nav aria-label="Caja y turnos" class="schedule-nav">
-    @foreach(var (action, label) in new[] { ("Calendar", "Calendario"), ("Turn", "Turnos"), ("Summary", "Caja") })
-    {
-        <a asp-action="@action" asp-route-shiftDate="@(current == "Calendar" && action == current ? null : selected)" aria-current="@(current == action ? "page" : null)">@label</a>
-    }
+<div class="d-flex align-items-center mb-3">
     @if(current == "Calendar")
     {
+        <span class="h4 mb-0">Calendario de turnos</span>
         <button type="button" class="schedule-help ms-auto" aria-label="Abrir guía de turnos y caja"
                 title="Guía de turnos y caja" data-bs-toggle="modal" data-bs-target="#shift-guide" aria-haspopup="dialog">
             <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
@@ -27,4 +24,4 @@
             <button class="btn btn-outline-primary">Ir</button>
         </form>
     }
-</nav>
+</div>

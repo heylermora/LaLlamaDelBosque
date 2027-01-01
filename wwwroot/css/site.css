@@ -1027,13 +1027,6 @@ span.material-icons.star {
     .movement-actions .save-entry svg { display: block; }
 }
 
-.schedule-nav { display: flex; align-items: center; gap: .3rem; flex-wrap: wrap; margin-bottom: 1.25rem; }
-.schedule-nav a {
-    padding: .65rem .9rem; border-radius: .75rem; font-weight: 600;
-    text-decoration: none; color: #43536b;
-}
-.schedule-nav a:hover { background: #f1f5fb; }
-.schedule-nav a[aria-current] { background: #e6efff; color: #1649a5; }
 #shift-calendar .calendar-tool, #shift-calendar .shift-day-number {
     display: inline-flex; justify-content: center; align-items: center;
     min-width: 28px; min-height: 28px; border-radius: .45rem; text-decoration: none;
@@ -1046,7 +1039,6 @@ span.material-icons.star {
 #shift-calendar .calendar-paste.range-edge { background: #2155c5; color: white; }
 #shift-calendar .calendar-paste:enabled:hover { border-color: #2258cb; }
 @media(max-width: 600px) {
-    .schedule-nav a { padding: .6rem .45rem; font-size: .9rem; }
     #shift-calendar { padding: .5rem; }
     #shift-calendar .calendar-weekdays, #shift-calendar .calendar-days { gap: 2px; grid-template-columns: repeat(7,minmax(0,1fr)); }
     #shift-calendar .calendar-weekdays span { padding: .4rem 0; }
