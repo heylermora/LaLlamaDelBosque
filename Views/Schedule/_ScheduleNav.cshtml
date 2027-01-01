@@ -1,0 +1,27 @@
+@model DateTime
+@{
+    var current = ViewContext.RouteData.Values["action"]?.ToString();
+    var selected = Model.ToString("yyyy-MM-dd");
+}
+<div class="d-flex align-items-center mb-3">
+    @if(current == "Calendar")
+    {
+        <span class="h4 mb-0">Calendario de turnos</span>
+        <button type="button" class="schedule-help ms-auto" aria-label="Abrir guía de turnos y caja"
+                title="Guía de turnos y caja" data-bs-toggle="modal" data-bs-target="#shift-guide" aria-haspopup="dialog">
+            <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor"
+                 stroke-width="1.9" stroke-linecap="round" aria-hidden="true">
+                <circle cx="12" cy="12" r="9.5" />
+                <path d="M9.15 9a2.88 2.88 0 1 1 4.42 2.45C12.51 12.1 12 12.55 12 14" />
+                <circle cx="12" cy="17" r="1.1" stroke="none" fill="currentColor" />
+            </svg>
+        </button>
+    }
+    else
+    {
+        <form method="get" asp-action="@current" class="d-flex gap-2 ms-auto">
+            <input type="date" aria-label="Fecha de consulta" name="shiftDate" class="form-control" value="@selected" required />
+            <button class="btn btn-outline-primary">Ir</button>
+        </form>
+    }
+</div>

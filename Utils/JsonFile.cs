@@ -19,6 +19,41 @@ namespace LaLlamaDelBosque.Utils
             return t;
         }
 
+        public static T ReadOrDefault<T>(string filename, T fallback)
+        {
+            try
+            {
+                return JsonSerializer.Deserialize<T>(File.ReadAllText(Path.Combine("Data", filename + ".json")))
+                    ?? throw new JsonException($"Datos nulos en {filename}.json");
+            }
+            catch(FileNotFoundException)
+            {
+                return fallback;
+            }
+        }
+
+        public static void WriteAtomically<T>(string filename, T value)
+        {
+            var path = Path.GetFullPath(Path.Combine("Data", filename + ".json"));
+            var temporaryPath = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+            try
+            {
+                var options = new FileStreamOptions { Mode = FileMode.CreateNew, Access = FileAccess.Write };
+                if(!OperatingSystem.IsWindows())
+                    options.UnixCreateMode = UnixFileMode.UserRead | UnixFileMode.UserWrite;
+                using(var stream = new FileStream(temporaryPath, options))
+                {
+                    JsonSerializer.Serialize(stream, value);
+                    stream.Flush(flushToDisk: true);
+                }
+                File.Move(temporaryPath, path, overwrite: true);
+            }
+            finally
+            {
+                File.Delete(temporaryPath);
+            }
+        }
+
         public static T Write<T>(string filename, T t)
         {
             try

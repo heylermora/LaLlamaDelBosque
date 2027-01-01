@@ -1,0 +1,30 @@
+@model MovementRow
+@{
+    var (key, person, amount, label) = Model.Kind switch {
+        "Sinpe" => ("sinpeIds", "sinpeCustomers", "sinpeAmounts", "Cliente"),
+        "Provider" => ("providerIds", "providerNames", "providerAmount", "Proveedor"),
+        _ => ("prizeId", "prizeClients", "prizeAmount", "Cliente (opcional)")
+    };
+}
+<div class="movement-row @(Model.Id != null ? "is-saved" : "")" id="@(Model.Kind == "Sinpe" && Model.Id != null ? "sinpe-" + Model.Id : null)">
+    <input type="hidden" name="@key" value="@Model.Id" />
+    <label>@label<input class="form-control" name="@person" value="@Model.Name" required="@(Model.Kind != "Prize")" /></label>
+    <label>Monto<input class="form-control" type="number" data-money name="@amount" min="0.01" step="0.01"
+                        required value="@Model.Amount?.ToString(System.Globalization.CultureInfo.InvariantCulture)" /></label>
+    @if(Model.Kind == "Sinpe")
+    {
+        <label class="payment-check">
+            <input type="checkbox" name="sinpeVerified" checked="@Model.Verified" value="@Model.Id" />
+            Comprobado
+        </label>
+    }
+    <div class="movement-actions">
+        <button type="button" class="save-entry" data-kind="@Model.Kind">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 12l5 5L20 6"/></svg>Guardar
+        </button>
+        <button type="button" class="remove-row" title="Quitar" aria-label="Quitar movimiento">
+            <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h18M9 6V3h6v3M6 6l1 15h10l1-15M10 10v7m4-7v7"/></svg>
+        </button>
+    </div>
+    <span class="entry-status" role="status">@(Model.Id != null ? "Guardado" : "")</span>
+</div>

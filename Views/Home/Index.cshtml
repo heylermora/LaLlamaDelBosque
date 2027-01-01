@@ -1,4 +1,4 @@
-@model LaLlamaDelBosque.Models.SummaryModel
+﻿@model LaLlamaDelBosque.Models.SummaryModel
 
 @{
     ViewData["Title"] = "Inicio";
@@ -36,6 +36,10 @@
                 <a class="btn btn-outline-primary" asp-controller="Credit" asp-action="Index">
                     <span class="material-icons align-middle" style="font-size:18px;">payments</span>
                     Ver créditos
+                </a>
+                <a class="btn btn-outline-primary" asp-controller="Schedule" asp-action="QuickMovement" asp-route-section="movimientos">
+                    <span class="material-icons align-middle" aria-hidden="true">receipt_long</span>
+                    Movimientos
                 </a>
             </div>
         </div>
@@ -168,7 +172,7 @@
 
 
 <div class="modal fade" id="homeUpdatesModal" tabindex="-1" aria-labelledby="homeUpdatesModalLabel" aria-hidden="true">
-    <div class="modal-dialog modal-lg modal-dialog-centered">
+    <div class="modal-dialog modal-dialog-scrollable modal-dialog-centered">
         <div class="modal-content border-0 shadow home-updates-modal">
             <div class="modal-header home-updates-header">
                 <div class="d-flex align-items-center gap-3">
@@ -186,42 +190,21 @@
                     </div>
                     <div>
                         <p class="home-updates-kicker mb-1">Novedades</p>
-                        <h5 class="modal-title mb-0" id="homeUpdatesModalLabel">Nuevas actualizaciones del sistema</h5>
+                        <h5 class="modal-title mb-0" id="homeUpdatesModalLabel">Nuevo menú de Operación</h5>
                     </div>
                 </div>
-                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar"></button>
             </div>
             <div class="modal-body">
+                <p>Abrí <strong>Operación</strong> en el menú principal y elegí lo que necesitás.</p>
                 <ul class="home-updates-list mb-0">
-                    <li>
-                        <span class="material-icons">public</span>
-                        Regresan los resultados de la Hondureña, con fuentes oficiales y alternativas para mantener los premios disponibles aunque una consulta falle.
-                    </li>
-                    <li>
-                        <span class="material-icons">sync</span>
-                        La Tica y La Primera ahora priorizan sus servicios oficiales y validan el sorteo, la fecha y la hora antes de registrar resultados del día o de la noche.
-                    </li>
-                    <li>
-                        <span class="material-icons">nightlight</span>
-                        Corregimos la lectura de los sorteos nocturnos para evitar resultados duplicados, horarios cruzados y falsos reventados en la Nica noche.
-                    </li>
-                    <li>
-                        <span class="material-icons">rule</span>
-                        Los premios automáticos respetan la configuración de cada sorteo, ordenan los resultados y aíslan una fuente con problemas sin perder las demás consultas exitosas.
-                    </li>
-                    <li>
-                        <span class="material-icons">manage_search</span>
-                        La pantalla de premios muestra avisos más claros, accesos a las fuentes de consulta y solo permite agregar manualmente sorteos que ya debieron realizarse.
-                    </li>
-                    <li>
-                        <span class="material-icons">lock</span>
-                        Protegimos todas las pantallas y consultas internas: ahora es necesario iniciar sesión para acceder a loterías, catálogos y cualquier otra sección privada.
-                    </li>
-                    <li>
-                        <span class="material-icons">verified_user</span>
-                        Mejoramos la organización interna del sistema para que sea más estable, confiable y fácil de mantener, sin cambiar la forma en que lo usas.
-                    </li>
+                    <li><div><strong>Calendario</strong><br />Organizá los horarios y copiá turnos a varios días.</div></li>
+                    <li><div><strong>Turnos</strong><br />Registrá movimientos y pasá al cierre de caja.</div></li>
+                    <li><div><strong>Caja</strong><br />Consultá los totales y los cierres del día.</div></li>
                 </ul>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Entendido</button>
             </div>
         </div>
     </div>
@@ -231,7 +214,7 @@
     <script>
         document.addEventListener("DOMContentLoaded", function () {
 
-            const currentVersion = "v5";
+            const currentVersion = "v6";
             const storageKey = "home_updates_modal_version";
 
             const seenVersion = localStorage.getItem(storageKey);

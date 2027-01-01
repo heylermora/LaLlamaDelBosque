@@ -1,0 +1,83 @@
+@model IEnumerable<Note>
+@using LaLlamaDelBosque.Utils
+@using System.Globalization
+@{
+
+    var date = (string)ViewBag.ShiftDate;
+    var shiftId = (int)ViewBag.ScheduleId;
+    var cash = (CashRegisterClose)ViewBag.CashClose;
+    var sinpes = Model.Where(payment => payment.PaymentMethod == NotePaymentMethod.SINPE).ToList();
+    var prizes = cash.Prizes ?? new List<CashPrize>();
+    var active = (int)ViewBag.ActiveSection;
+    var titles = new[] { "Registrar SINPE", "Pagar proveedor", "Pagar premio" };
+    ViewData["Title"] = titles[active];
+}
+<div class="container operations-page py-3">
+    <a class="cash-back-link" asp-controller="Schedule" asp-action="Turn" asp-route-shiftDate="@date" asp-fragment="day-shifts">
+        <span class="material-icons" aria-hidden="true">arrow_back</span> Volver al turno
+    </a>
+    <header class="d-flex flex-wrap justify-content-between align-items-center gap-3 my-3">
+        <div><h1 class="display-6 mb-1" id="movement-title">@titles[active]</h1><p class="text-muted mb-0">@ViewBag.PendingWorkerName · @date</p></div>
+        @if(ViewBag.PendingExit is DateTime)
+        {
+            <a class="btn btn-outline-success" asp-action="Index" asp-route-shiftDate="@date" asp-route-scheduleId="@shiftId">Volver al cierre de caja</a>
+        }
+        else
+        {
+            <button type="button" class="btn btn-primary" id="go-close">Ir al cierre de caja</button>
+            <dialog id="exit-dialog" aria-labelledby="exit-heading">
+                <form asp-controller="Schedule" asp-action="Finish" method="post">
+                    <h2 class="h5" id="exit-heading">Cierre de caja</h2>
+                    <input type="hidden" name="id" value="@shiftId" />
+                    <label class="w-100 mb-3">Hora de salida<input type="time" class="form-control" name="exitTime" value="@ViewBag.ExitTime" required /></label>
+                    <button class="btn btn-primary" type="submit">Continuar al cierre</button>
+                    <button class="btn btn-light" type="button" id="cancel-exit">Cancelar</button>
+                </form>
+            </dialog>
+        }
+    </header>
+    <nav class="cash-steps movement-tabs mb-3" aria-label="Tipos de movimiento">
+        <ol>
+            <li><button type="button" data-movement-tab="0" aria-controls="cash-payments"><span class="material-icons" aria-hidden="true">payments</span>SINPE</button></li>
+            <li><button type="button" data-movement-tab="1" aria-controls="cash-expenses"><span class="material-icons" aria-hidden="true">receipt_long</span>Proveedores</button></li>
+            <li><button type="button" data-movement-tab="2" aria-controls="cash-prizes"><span class="material-icons" aria-hidden="true">emoji_events</span>Premios</button></li>
+        </ol>
+    </nav>
+    <form method="post" asp-action="SaveSinpe" id="cash-form" data-section="@active" data-quick-entry="@ViewBag.QuickEntry"
+          data-save-sinpe="@Url.Action("SaveSinpe")" data-save-provider="@Url.Action("SaveProvider")"
+          data-save-prizes="@Url.Action("SavePrizes")"
+          data-delete="@Url.Action("DeleteMovement")">
+        <input type="hidden" name="shiftDate" value="@date" />
+        <input type="hidden" name="scheduleId" value="@shiftId" />
+        <p id="cash-unsaved" class="alert alert-warning py-2" role="status" hidden>Hay cambios sin guardar.</p>
+        @{
+            var groups = new[] {
+                sinpes.Select(n => new MovementRow("Sinpe", n.Id.ToString(), n.CustomerName, n.Value, n.IsVerified)),
+                cash.Providers.Select(p => new MovementRow("Provider", p.Id?.ToString(), p.Name, p.Amount)),
+                prizes.Select(p => new MovementRow("Prize", p.Id?.ToString(), p.Name, p.CashPaid))
+            };
+            var panels = new[] { "cash-payments", "cash-expenses", "cash-prizes" };
+            var names = new[] { "SINPE", "Proveedores", "Premios" };
+            var kinds = new[] { "Sinpe", "Provider", "Prize" };
+        }
+        @for(var i = 0; i < groups.Length; i++)
+        {
+            var kind = kinds[i].ToLowerInvariant();
+            <section id="@panels[i]" data-movement-panel="@i" hidden="@(active != i)" class="movement-panel">
+                <div class="movement-heading">
+                    <h2>@names[i] <span data-count></span></h2>
+                    <button type="button" class="btn btn-outline-primary" id="add-@kind">+ Agregar</button>
+                </div>
+                <div id="@kind-rows">
+                    @foreach(var item in groups[i]) { <partial name="_MovementRow" model="item" /> }
+                </div>
+                <template id="@kind-row-template"><partial name="_MovementRow" model="new MovementRow(kinds[i])" /></template>
+                <div class="movement-total" hidden>Total @names[i] <strong></strong></div>
+            </section>
+        }
+    </form>
+
+</div>
+@section Scripts {
+    <script src="~/js/operations.js" asp-append-version="true"></script>
+}

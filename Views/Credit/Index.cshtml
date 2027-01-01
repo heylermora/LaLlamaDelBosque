@@ -84,29 +84,31 @@
                                     <div class="d-flex justify-content-between align-items-center">
                                         <span class="badge @GetStatusClass(item.CreditSummary.Status)">@Constants.LimitStatus[item.CreditSummary.Status]</span>
                                         <!-- Menú de acciones -->
-                                        <div class="dropdown-menu-end">
-                                            <button class="btn-icon" type="button" id="actionMenu" data-bs-toggle="dropdown">
+                                        <div class="dropdown-menu-end" data-client="@item.Client.Name" data-balance="@Math.Abs(item.CreditSummary.Total).ToCRC()"
+                                             data-state="@(item.CreditSummary.Total.ToCRC() == "₡0" ? "zero" : item.CreditSummary.Total > 0 ? "due" : "credit")">
+                                            <button class="btn-icon" type="button" id="actionMenu-@item.Client.Id" aria-label="Acciones de @item.Client.Name" data-bs-toggle="dropdown">
                                                 <span class="material-icons">more_vert</span>
                                             </button>
-                                            <ul class="dropdown-menu" aria-labelledby="actionMenu">
+                                            <ul class="dropdown-menu" aria-labelledby="actionMenu-@item.Client.Id">
                                                 <!-- Editar -->
                                                 <li>
                                                     <button class="dropdown-item d-flex align-items-center" data-bs-toggle="modal" data-bs-target="#editModal-@item.Client.Id">
                                                         <span class="material-icons icon icon-dark" style="padding-right: 10px;">edit</span> Editar
                                                     </button>
                                                 </li>
-                                                <!-- Imagen -->
                                                 <li>
-                                                    <button class="dropdown-item d-flex align-items-center" id="btnCopy" onclick="copyAsImage('@item.Client.Id')">
-                                                        <span class="material-icons icon icon-dark" style="padding-right: 10px;">image</span> Crear Imagen
+                                                    <button type="button" class="dropdown-item d-flex align-items-center" data-image="saldo">
+                                                        <span class="material-icons icon icon-dark me-2" aria-hidden="true">image</span> Imagen de saldo
                                                     </button>
                                                 </li>
-                                                <!-- Recordatorio -->
-                                                <li>
-                                                    <button class="dropdown-item d-flex align-items-center" id="btnCopy" onclick="copyToClipboard('@item.Client.Id', '@item.Client.Name', '@item.CreditSummary.Total')">
-                                                        <span class="material-icons icon icon-dark" style="padding-right: 10px;">notifications</span> Crear Notificación
-                                                    </button>
-                                                </li>
+                                                @if(item.CreditSummary.Total > 0 && item.CreditSummary.Total.ToCRC() != "₡0")
+                                                {
+                                                    <li>
+                                                        <button type="button" class="dropdown-item d-flex align-items-center" data-image="recordatorio">
+                                                            <span class="material-icons icon icon-dark me-2" aria-hidden="true">notifications</span> Recordatorio de pago
+                                                        </button>
+                                                    </li>
+                                                }
                                                 <!-- Eliminar -->
                                                 <li>
                                                     <button class="dropdown-item d-flex align-items-center" data-bs-toggle="modal" data-bs-target="#deleteModal-@item.Client.Id">
@@ -144,16 +146,6 @@
                                     </div>
                                     <div class="modal-body">
                                         <partial name="_Edit" model="@Model.FirstOrDefault(x => x.Client.Id == item.Client.Id)?.Client"></partial>
-                                    </div>
-                                </div>
-                            </div>
-                        </div>
-                        <div class="modal fade" id="copySuccessModal" tabindex="-1" aria-labelledby="copySuccessModalLabel" aria-hidden="true">
-                            <div class="modal-dialog modal-sm">
-                                <div class="modal-content">
-                                    <div class="modal-header">
-                                        <h5 class="modal-title" id="copySuccessModalLabel">¡Copiado!</h5>
-                                        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                                     </div>
                                 </div>
                             </div>
@@ -257,8 +249,27 @@
     </div>
 }
 
+
+<div class="modal fade" id="credit-image" tabindex="-1" aria-labelledby="credit-image-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="credit-image-title" class="modal-title h5"></h2>
+                <button class="btn-close" type="button" data-bs-dismiss="modal" aria-label="Cerrar"></button>
+            </div>
+            <div class="modal-body text-center">
+                <canvas width="1080" height="1080" role="img" class="rounded-3" style="width:100%;max-width:52vh"></canvas>
+                <p role="status" class="mt-2 mb-0 small"></p>
+            </div>
+            <div class="modal-footer">
+                <a class="btn btn-outline-primary" download>Descargar PNG</a>
+                <button class="btn btn-primary" type="button" data-copy>Copiar imagen</button>
+            </div>
+        </div>
+    </div>
+</div>
     @section scripts{
-        <script src="https://html2canvas.hertzen.com/dist/html2canvas.min.js"></script>
+        <script src="~/js/credit-image.js" asp-append-version="true"></script>
 
         <script type="text/javascript">
             var delayTimer;
@@ -270,48 +281,6 @@
                     document.getElementById('searchForm').action = '/Credit/Index?searchString=' + encodeURIComponent(searchString);
                     document.getElementById('searchForm').submit();
                 }, 1000);
-            }
-
-            function copyAsImage(id) {
-                var table = document.getElementById("clientTotal-"+id);
-                html2canvas(table).then(function (canvas) {
-                    canvas.toBlob(function (blob) {
-                        var imageBlob = new Blob([blob], { type: "image/png" });
-
-                        // Copy image to clipboard
-                        if (navigator.clipboard && navigator.clipboard.write) {
-                            navigator.clipboard.write([
-                                new ClipboardItem({
-                                    "image/png": imageBlob
-                                })
-                            ]).then(function () {
-                                console.log('Image copied to clipboard successfully.');
-                                $('#copySuccessModal').modal('show');
-                                setTimeout(function () {
-                                    $('#copySuccessModal').modal('hide');
-                                }, 3000);
-                            }).catch(function (error) {
-                                console.error('Error copying image to clipboard:', error);
-                            });
-                        } else {
-                            console.warn('Clipboard API is not supported in this browser.');
-                        }
-                    });
-                });
-            }
-
-            function copyToClipboard(id, name, total) {
-                const message = `Hola ${name}, *La llama del Bosque* le saluda! 🔥🌳\n @ConfigurationModel.BalanceMessage ₡${total}.*`;
-                navigator.clipboard.writeText(message)
-                    .then(() => {
-                        $('#copySuccessModal').modal('show');
-                        setTimeout(function () {
-                            $('#copySuccessModal').modal('hide');
-                        }, 3000);
-                    })
-                    .catch((error) => {
-                        console.error('Error al copiar al portapapeles:', error);
-                    });
             }
 
             function showPartial(id) {

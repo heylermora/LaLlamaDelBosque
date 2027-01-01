@@ -13,29 +13,38 @@
     <header>
         <nav class="navbar navbar-expand-sm navbar-toggleable-sm border-bottom box-shadow mb-4 app-navbar">
             <div class="container-fluid">
-                <a class="navbar-brand nav-link" asp-area="" asp-controller="Home" asp-action="Index">La Llama del Bosque · Inicio</a>
-                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target=".navbar-collapse" aria-controls="navbarSupportedContent"
-                        aria-expanded="false" aria-label="Toggle navigation">
+                <a class="navbar-brand nav-link" asp-area="" asp-controller="Home" asp-action="Index">La Llama del Bosque</a>
+                <button class="navbar-toggler" type="button" data-bs-toggle="collapse" data-bs-target="#app-menu" aria-controls="app-menu"
+                        aria-expanded="false" aria-label="Abrir o cerrar menú">
                     <span class="navbar-toggler-icon"></span>
                 </button>
-                <div class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
+                <div id="app-menu" class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
                     <ul class="navbar-nav flex-grow-1">
                         <li class="nav-item">
-                            <a class="nav-link" asp-area="" asp-controller="Credit" asp-action="Index">Cobros y créditos de clientes</a>
+                            <a class="nav-link" asp-area="" asp-controller="Credit" asp-action="Index">Créditos</a>
                         </li>
                         <li class="nav-item dropdown">
-                            <a class="nav-link dropdown-toggle" asp-area="" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                                Caja y turnos
-                            </a>
+                            <button type="button" class="nav-link dropdown-toggle border-0 bg-transparent" data-bs-toggle="dropdown" aria-expanded="false">Operación</button>
                             <ul class="dropdown-menu">
-                                <li><a class="dropdown-item" asp-area="" asp-controller="Note" asp-action="Index">Registrar pagos y cerrar caja</a></li>
-                                <li><a class="dropdown-item" asp-area="" asp-controller="Schedule" asp-action="Turn">Turnos e historial de cierres</a></li>
-                                <li><a class="dropdown-item" asp-area="" asp-controller="Schedule" asp-action="Index">Administrar horarios de trabajo</a></li>
+                                @{
+                                    var schedulePage = ViewContext.RouteData.Values["controller"]?.ToString() == "Schedule"
+                                        ? ViewContext.RouteData.Values["action"]?.ToString() : null;
+                                    var day = schedulePage != null && ViewBag.ShiftDate is DateTime date ? date.ToString("yyyy-MM-dd") : null;
+                                }
+                                @foreach(var (pageName, label) in new[] { ("Calendar", "Calendario"), ("Turn", "Turnos"), ("Summary", "Caja") })
+                                {
+                                    <li><a class="dropdown-item" asp-controller="Schedule" asp-action="@pageName"
+                                           asp-route-shiftDate="@(pageName == "Calendar" && schedulePage == pageName ? null : day)"
+                                           aria-current="@(schedulePage == pageName ? "page" : null)">@label</a></li>
+                                }
                             </ul>
                         </li>
+                        <li class="nav-item">
+                            <a class="nav-link" asp-area="" asp-controller="Worker" asp-action="Index">Personal</a>
+                        </li>
                         <li class="nav-item dropdown">
                             <a class="nav-link dropdown-toggle" asp-area="" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                                Ventas de lotería
+                                Lotería
                             </a>
                             <ul class="dropdown-menu">
                                 <li><a class="dropdown-item" asp-area="" asp-controller="Lottery" asp-action="Create">Registrar venta por sorteo</a></li>
@@ -45,7 +54,7 @@
                         </li>
                         <li class="nav-item dropdown disabled">
                             <a class="nav-link dropdown-toggle disabled" asp-area="" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                                Inventario y productos
+                                Inventario
                             </a>
                             <ul class="dropdown-menu">
                                 <li><a class="dropdown-item" asp-area="" asp-controller="Inventory" asp-action="Index">Consultar inventario</a></li>
@@ -77,6 +86,7 @@
     <script src="~/js/site.js" asp-append-version="true"></script>
     <script src="~/js/enterToTab.js"></script>
     <partial name="_SearchableSelectsPartial" />
+    <script src="~/js/money-fields.js" asp-append-version="true"></script>
     @await RenderSectionAsync("Scripts", required: false)
 </body>
 </html>
