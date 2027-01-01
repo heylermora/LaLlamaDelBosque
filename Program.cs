@@ -53,6 +53,12 @@ builder.Services.AddAuthentication(options =>
 	config.ExpireTimeSpan = TimeSpan.FromMinutes(1);
 	config.LoginPath = "/Auth/Index";
 	config.AccessDeniedPath = "/Auth/Index";
+	// Keep authentication redirects on the browser's origin behind a reverse proxy.
+	config.Events.OnRedirectToLogin = context =>
+	{
+		context.Response.Redirect(new Uri(context.RedirectUri).PathAndQuery);
+		return Task.CompletedTask;
+	};
 });
 builder.Services.AddAuthorization(options =>
 {

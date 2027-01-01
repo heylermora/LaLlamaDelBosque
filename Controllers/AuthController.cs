@@ -29,7 +29,7 @@ public class AuthController: Controller
     }
 
     [HttpPost]
-    public async Task<IActionResult> Index(string email, string password)
+    public async Task<IActionResult> Index(string email, string password, [FromQuery] string? returnUrl)
     {
 
         var auth = LogIn(email, password);
@@ -55,6 +55,9 @@ public class AuthController: Controller
             {
                 ExpiresUtc = _timeProvider.GetUtcNow().AddMinutes(120)
             });
+
+            if(Url.IsLocalUrl(returnUrl))
+                return LocalRedirect(returnUrl);
 
             return RedirectToAction("Index", "Home");
         }
