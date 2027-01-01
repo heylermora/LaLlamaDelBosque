@@ -100,7 +100,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         if(id.HasValue && existing is null)
             return NotFound();
         if(existing is not null && !CanEdit(existing))
-            return Conflict("El horario ya tiene una salida o movimientos de caja registrados.");
+            return Conflict("El turno ya está cerrado.");
         date = existing?.CreatedDate.Date ?? date;
         if(!ModelState.IsValid || !ValidDate(date))
             return BadRequest("La fecha seleccionada no es válida.");
@@ -114,7 +114,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         if(id.HasValue && existing is null)
             return NotFound();
         if(existing is not null && !CanEdit(existing))
-            return Conflict("El horario ya tiene una salida o movimientos de caja registrados.");
+            return Conflict("El turno ya está cerrado.");
         var date = existing?.CreatedDate.Date ?? shiftDate.Date;
         if(!ValidDate(date))
             return BadRequest("La fecha seleccionada no es válida.");
@@ -130,6 +130,9 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
             ModelState.AddModelError(string.Empty, "Ingrese horas de entrada y salida distintas.");
         var proposed = new Schedule { Id = existing?.Id ?? 0, WorkerId = workerId,
             Name = worker?.Name ?? "", CreatedDate = start, FinishDate = end };
+        if(existing is not null && Cash.PendingShiftExits.TryGetValue(existing.Id, out var exit)
+            && (!ShiftStore.TryExit(proposed, TimeOnly.FromDateTime(exit), Now, out var adjusted) || adjusted != exit))
+            ModelState.AddModelError(string.Empty, $"El horario debe ser compatible con la salida registrada el {exit:dd/MM HH:mm}.");
         if(ModelState.IsValid && Overlaps(proposed, existing?.Id))
             ModelState.AddModelError(string.Empty, "La persona ya tiene un horario que coincide con ese intervalo.");
         if(!ModelState.IsValid)
@@ -202,13 +205,24 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public IActionResult Delete(int id)
+    public IActionResult Delete(int id, bool confirmed = false)
     {
         var schedule = Schedules.Schedules.FirstOrDefault(item => item.Id == id);
         if(schedule is null)
             return NotFound();
         if(!CanEdit(schedule))
-            return Conflict("El horario ya tiene una salida o movimientos de caja registrados.");
+            return Conflict("El turno ya está cerrado.");
+        if(!confirmed)
+            return BadRequest("Confirme la eliminación del turno y sus registros.");
+
+        if(HasRecords(id))
+        {
+            Cash.Notes?.RemoveAll(note => note.ScheduleId == id);
+            Cash.ShiftProviders.Remove(id);
+            Cash.ShiftPrizes.Remove(id);
+            Cash.PendingShiftExits.Remove(id);
+            JsonFile.WriteAtomically("CashRegister", Cash);
+        }
         Schedules.Schedules.Remove(schedule);
         SaveSchedules();
         return Day(schedule.CreatedDate);
@@ -226,15 +240,18 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
 
     private IActionResult ShiftForm(Schedule schedule)
     {
+        ViewBag.HasRecords = schedule.Id > 0 && HasRecords(schedule.Id);
         ViewBag.Workers = ActiveWorkers();
         return View(nameof(Create), schedule);
     }
 
-    private bool CanEdit(Schedule schedule) => !schedule.IsCompleted && !Cash.PendingShiftExits.ContainsKey(schedule.Id)
-        && !Cash.CashClosings.Any(close => close.ScheduleId == schedule.Id)
-        && !(Cash.Notes?.Any(note => note.ScheduleId == schedule.Id) ?? false)
-        && !(Cash.ShiftProviders.GetValueOrDefault(schedule.Id)?.Count > 0)
-        && !(Cash.ShiftPrizes.GetValueOrDefault(schedule.Id)?.Count > 0);
+    private bool CanEdit(Schedule schedule) => !schedule.IsCompleted
+        && !Cash.CashClosings.Any(close => close.ScheduleId == schedule.Id);
+
+    private bool HasRecords(int id) => Cash.PendingShiftExits.ContainsKey(id)
+        || Cash.Notes?.Any(note => note.ScheduleId == id) == true
+        || Cash.ShiftProviders.ContainsKey(id)
+        || Cash.ShiftPrizes.ContainsKey(id);
 
     private bool Overlaps(Schedule candidate, int? except = null) => Schedules.Schedules.Any(schedule => schedule.Id != except
         && (schedule.WorkerId == candidate.WorkerId || (!schedule.WorkerId.HasValue && schedule.Name == candidate.Name))

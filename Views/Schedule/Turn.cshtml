@@ -93,9 +93,24 @@
                         {
                             <div class="d-flex align-items-center gap-3">
                                 <a asp-action="Create" asp-route-id="@shift.Id">Editar horario</a>
-                                <form asp-action="Delete" asp-route-id="@shift.Id" method="post" onsubmit="return confirm('¿Eliminar este horario?')">
-                                    <button class="btn btn-sm btn-link text-danger" type="submit">Eliminar</button>
-                                </form>
+                                <button type="button" class="btn btn-sm btn-link text-danger" data-bs-toggle="modal"
+                                        data-bs-target="#delete-@shift.Id">Eliminar</button>
+                            </div>
+                            <div class="modal fade" id="delete-@shift.Id" tabindex="-1" aria-labelledby="delete-title-@shift.Id" aria-hidden="true">
+                                <div class="modal-dialog modal-dialog-centered">
+                                    <form class="modal-content" asp-action="Delete" asp-route-id="@shift.Id" method="post">
+                                        <div class="modal-body">
+                                            <h2 class="h5" id="delete-title-@shift.Id">¿Eliminar este turno?</h2>
+                                            <p>@shift.Name · @shift.CreatedDate.ToString("dd/MM/yyyy HH:mm") – @shift.FinishDate.ToString("HH:mm")</p>
+                                            <p>Se eliminarán el horario y todos sus registros, incluidos los pagos por SINPE, los pagos a proveedores, los premios y la salida registrada.</p>
+                                            <strong>Esta acción no se puede deshacer.</strong>
+                                        </div>
+                                        <div class="modal-footer">
+                                            <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">Cancelar</button>
+                                            <button type="submit" name="confirmed" value="true" class="btn btn-danger">Eliminar turno y registros</button>
+                                        </div>
+                                    </form>
+                                </div>
                             </div>
                         }
                         @if(closing is not null)

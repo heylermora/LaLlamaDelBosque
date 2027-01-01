@@ -8,6 +8,10 @@
 <div class="container py-3">
     <a asp-action="Calendar" asp-route-shiftDate="@date">Volver al calendario</a>
     <h1 class="display-6 my-3">@ViewData["Title"]</h1>
+    @if(ViewBag.HasRecords == true)
+    {
+        <p class="alert alert-info">Al guardar, todos los registros de este turno se conservarán con el horario y la persona que elija.</p>
+    }
     @if(workers.Count == 0)
     {
         <p class="alert alert-info">Active o agregue una persona en Colaboradores, en el menú principal.</p>
