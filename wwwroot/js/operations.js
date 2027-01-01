@@ -9,46 +9,36 @@
     function track(section, value) {
         if (value) dirty.add(section);
         else dirty.delete(section);
-        document.querySelector('#cash-unsaved').hidden = dirty.size === 0;
+        if (!dirty.size) document.querySelector('#cash-unsaved').hidden = true;
     }
 
     window.addEventListener('beforeunload', event => {
         if (dirty.size || inFlight) event.preventDefault();
     });
 
+    const exit = document.querySelector('#exit-dialog');
+    document.querySelector('#go-close, .operations-page header a.btn-outline-success')?.addEventListener('click', event => {
+        if (dirty.size || inFlight) {
+            event.preventDefault();
+            const first = dirty.values().next().value;
+            if (first) show(first.closest('[data-movement-panel]').dataset.movementPanel);
+            document.querySelector('#cash-unsaved').hidden = false;
+            document.querySelector('#cash-unsaved').scrollIntoView({ block: 'center' });
+            return;
+        }
+        exit?.showModal();
+    });
+    document.querySelector('#cancel-exit')?.addEventListener('click', () => exit.close());
+
     function refresh() {
-        const sinpes = [...document.querySelectorAll('#sinpe-rows tr')];
-        document.querySelector('#sinpe-count').textContent = sinpes.length;
-        document.querySelector('#sinpe-total').textContent = formatMoney(sinpes.reduce((sum, row) =>
-            sum + toCents(row.querySelector('[name=sinpeAmounts]').value), 0) / 100);
-    }
-
-    let rowSequence = 0;
-
-    function createPaymentRow() {
-        const row = document.createElement('tr');
-        const key = `new-${Date.now()}-${++rowSequence}`;
-        row.className = 'cash-entry';
-        row.innerHTML = `
-            <td data-label="Cliente">
-                <input type="hidden" name="sinpeIds" value="${key}">
-                <input class="form-control" name="sinpeCustomers" aria-label="Cliente del SINPE" required>
-            </td>
-            <td data-label="Monto">
-                <input class="form-control money-input" name="sinpeAmounts" type="number" data-money
-                       min="0.01" step="0.01" inputmode="decimal" aria-label="Monto del pago" required>
-            </td>
-            <td class="sinpe-check" data-label="Comprobado">
-                <input class="form-check-input" name="sinpeVerified" value="${key}" type="checkbox" aria-label="Comprobar este pago">
-            </td>
-            <td class="cash-row-actions">
-                <div class="cash-entry-toolbar">
-                    <p class="entry-status" role="status">Sin guardar</p>
-                    <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Sinpe" aria-label="Guardar SINPE">Guardar</button>
-                    <button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar SINPE">Quitar</button>
-                </div>
-            </td>`;
-        return row;
+        for (const panel of cashForm.querySelectorAll('[data-movement-panel]')) {
+            const amounts = [...panel.querySelectorAll('[data-money]')];
+            panel.querySelector('[data-count]').textContent = amounts.length || '';
+            const total = panel.querySelector('.movement-total');
+            const cents = amounts.reduce((sum, field) => sum + toCents(field.value), 0);
+            total.hidden = !cents || amounts.length < 2;
+            total.querySelector('strong').textContent = formatMoney(cents / 100);
+        }
     }
 
     async function save(url, data, section, status, done, controls = section) {
@@ -122,23 +112,21 @@
         row.querySelector('.entry-status').textContent = 'Sin guardar';
     }
 
-    function addEntry(kind, markUnsaved = true) {
-        const row = kind === 'sinpe' ? createPaymentRow()
-            : document.querySelector(`#${kind}-row-template`).content.firstElementChild.cloneNode(true);
+    function addEntry(kind) {
+        const row = document.querySelector(`#${kind}-row-template`).content.firstElementChild.cloneNode(true);
         document.querySelector(`#${kind}-rows`).append(row);
-        if (markUnsaved) markRow(row);
         row.querySelector('input:not([type=hidden]), select')?.focus();
         refresh();
     }
 
-    document.querySelector('.add-payment').addEventListener('click', () => addEntry('sinpe'));
+    document.querySelector('#add-sinpe').addEventListener('click', () => addEntry('sinpe'));
     for (const kind of ['provider', 'prize'])
         document.querySelector(`#add-${kind}`).addEventListener('click', () => addEntry(kind));
 
     cashForm.addEventListener('click', event => {
         const button = event.target.closest('.save-entry');
         const remove = event.target.closest('.remove-row');
-        const row = event.target.closest('tr');
+        const row = event.target.closest('.movement-row');
         if (button) {
             saveRow(row, button.dataset.kind);
         } else if (remove && row) {
@@ -161,7 +149,7 @@
     });
 
     function changed(event) {
-        const row = event.target.closest('tr');
+        const row = event.target.closest('.movement-row');
         if (row) markRow(row);
         refresh();
     }
@@ -183,7 +171,7 @@
     show(cashForm.dataset.section);
     const quick = cashForm.dataset.quickEntry;
     if (['sinpe', 'provider', 'prize'].includes(quick) && !document.querySelector(`#add-${quick}:disabled`)) {
-        addEntry(quick, false);
+        addEntry(quick);
     } else {
         refresh();
     }

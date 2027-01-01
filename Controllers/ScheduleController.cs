@@ -131,32 +131,40 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public IActionResult Copy(DateTime sourceDate, DateTime targetDate)
+    public IActionResult Copy(DateTime sourceDate, DateTime targetDate, DateTime? endDate)
     {
-        if(!ModelState.IsValid || !ValidDate(sourceDate) || !ValidDate(targetDate) || sourceDate.Date == targetDate.Date)
-            return BadRequest("Seleccione dos fechas diferentes.");
+        var last = (endDate ?? targetDate).Date;
+        if(!ModelState.IsValid || !ValidDate(sourceDate) || !ValidDate(targetDate) || !ValidDate(last)
+            || last < targetDate.Date || (last - targetDate.Date).Days >= 366)
+            return BadRequest("Seleccione un período de 1 a 366 días.");
         var workers = ActiveWorkers();
         var day = Schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == sourceDate.Date).ToList();
         var nextId = NextId();
         var copied = 0;
-        foreach(var schedule in day)
+        var attempted = 0;
+        for(var date = targetDate.Date; date <= last; date = date.AddDays(1))
         {
-            var worker = workers.FirstOrDefault(item => item.Id == schedule.WorkerId ||
-                (!schedule.WorkerId.HasValue && item.Name.Equals(schedule.Name, StringComparison.OrdinalIgnoreCase)));
-            if(worker is null)
-                continue;
-            var start = targetDate.Date + schedule.CreatedDate.TimeOfDay;
-            var end = targetDate.Date + (schedule.FinishDate.Date - schedule.CreatedDate.Date) + schedule.FinishDate.TimeOfDay;
-            var proposed = new Schedule { Id = nextId, WorkerId = worker.Id, Name = worker.Name, CreatedDate = start, FinishDate = end };
-            if(end <= start || Overlaps(proposed))
-                continue;
-            Schedules.Schedules.Add(proposed);
-            nextId++;
-            copied++;
+            if(date == sourceDate.Date) continue;
+            attempted += day.Count;
+            foreach(var schedule in day)
+            {
+                var worker = workers.FirstOrDefault(item => item.Id == schedule.WorkerId ||
+                    (!schedule.WorkerId.HasValue && item.Name.Equals(schedule.Name, StringComparison.OrdinalIgnoreCase)));
+                if(worker is null)
+                    continue;
+                var start = date + schedule.CreatedDate.TimeOfDay;
+                var end = date + (schedule.FinishDate.Date - schedule.CreatedDate.Date) + schedule.FinishDate.TimeOfDay;
+                var proposed = new Schedule { Id = nextId, WorkerId = worker.Id, Name = worker.Name, CreatedDate = start, FinishDate = end };
+                if(end <= start || Overlaps(proposed))
+                    continue;
+                Schedules.Schedules.Add(proposed);
+                nextId++;
+                copied++;
+            }
         }
         if(copied > 0)
             SaveSchedules();
-        TempData["ScheduleSuccess"] = $"Horarios copiados: {copied}. Omitidos por coincidencia, datos inválidos o colaborador inactivo: {day.Count - copied}.";
+        TempData["ScheduleSuccess"] = $"Horarios copiados: {copied}. Omitidos por coincidencia, datos inválidos o colaborador inactivo: {attempted - copied}.";
         return Day(targetDate);
     }
 

@@ -22,6 +22,19 @@
         {
             <a class="btn btn-outline-success" asp-action="Index" asp-route-shiftDate="@date" asp-route-scheduleId="@shiftId">Volver al cierre de caja</a>
         }
+        else
+        {
+            <button type="button" class="btn btn-primary" id="go-close">Ir al cierre de caja</button>
+            <dialog id="exit-dialog" aria-labelledby="exit-heading">
+                <form asp-controller="Schedule" asp-action="Finish" method="post">
+                    <h2 class="h5" id="exit-heading">Cierre de caja</h2>
+                    <input type="hidden" name="id" value="@shiftId" />
+                    <label class="w-100 mb-3">Hora de salida<input type="time" class="form-control" name="exitTime" value="@ViewBag.ExitTime" required /></label>
+                    <button class="btn btn-primary" type="submit">Continuar al cierre</button>
+                    <button class="btn btn-light" type="button" id="cancel-exit">Cancelar</button>
+                </form>
+            </dialog>
+        }
     </header>
     <nav class="cash-steps movement-tabs mb-3" aria-label="Tipos de movimiento">
         <ol>
@@ -37,78 +50,31 @@
         <input type="hidden" name="shiftDate" value="@date" />
         <input type="hidden" name="scheduleId" value="@shiftId" />
         <p id="cash-unsaved" class="alert alert-warning py-2" role="status" hidden>Hay cambios sin guardar.</p>
-        <section id="cash-payments" data-movement-panel="0" hidden="@(active != 0)" class="card card-body mb-4">
-            <section class="mb-4" aria-labelledby="sinpe-heading">
-                <div class="cash-list-header">
-                    <h3 id="sinpe-heading" class="h6 mb-0">SINPE <span class="badge text-bg-primary" id="sinpe-count">@sinpes.Count</span></h3>
-                    <button type="button" class="btn btn-outline-primary btn-sm add-payment">Agregar SINPE</button>
+        @{
+            var groups = new[] {
+                sinpes.Select(n => new MovementRow("Sinpe", n.Id.ToString(), n.CustomerName, n.Value, n.IsVerified)),
+                cash.Providers.Select(p => new MovementRow("Provider", p.Id?.ToString(), p.Name, p.Amount)),
+                prizes.Select(p => new MovementRow("Prize", p.Id?.ToString(), p.Name, p.CashPaid))
+            };
+            var panels = new[] { "cash-payments", "cash-expenses", "cash-prizes" };
+            var names = new[] { "SINPE", "Proveedores", "Premios" };
+            var kinds = new[] { "Sinpe", "Provider", "Prize" };
+        }
+        @for(var i = 0; i < groups.Length; i++)
+        {
+            var kind = kinds[i].ToLowerInvariant();
+            <section id="@panels[i]" data-movement-panel="@i" hidden="@(active != i)" class="movement-panel">
+                <div class="movement-heading">
+                    <h2>@names[i] <span data-count></span></h2>
+                    <button type="button" class="btn btn-outline-primary" id="add-@kind">+ Agregar</button>
                 </div>
-                <table class="table cash-sinpe-table mb-2">
-                    <thead>
-                        <tr><th scope="col">Cliente</th><th scope="col" class="sinpe-amount">Monto</th>
-                            <th scope="col" class="sinpe-check">Comprobado</th><th scope="col" class="sinpe-actions">Registro</th></tr>
-                    </thead>
-                    <tbody id="sinpe-rows">
-                    @for(var row = 0; row < sinpes.Count; row++)
-                    {
-                        var item = sinpes[row];
-                        var key = item.Id.ToString();
-                        <tr id="sinpe-@key" class="cash-entry is-saved">
-                            <td data-label="Cliente">
-                                <input type="hidden" name="sinpeIds" value="@key" />
-                                <input class="form-control" name="sinpeCustomers" value="@item.CustomerName" aria-label="Cliente SINPE, fila @(row + 1)" />
-                            </td>
-                            <td data-label="Monto"><input class="form-control money-input" name="sinpeAmounts" value="@item.Value.ToString(CultureInfo.InvariantCulture)" aria-label="Monto SINPE, fila @(row + 1)" inputmode="decimal" min="0" type="number" data-money step="0.01" required /></td>
-                            <td class="sinpe-check" data-label="Comprobado"><input class="form-check-input" name="sinpeVerified" value="@key" aria-label="Comprobar SINPE, fila @(row + 1)" type="checkbox" checked="@item.IsVerified" /></td>
-                            <td class="cash-row-actions">
-                                <div class="cash-entry-toolbar">
-                                    <p class="entry-status" role="status">Guardado</p>
-                                        <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Sinpe" aria-label="Guardar SINPE">Guardar</button>
-                                        <button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar SINPE, fila @(row + 1)">Quitar</button>
-                                </div>
-                            </td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
-                <div class="cash-list-total"><span>Total SINPE</span><strong id="sinpe-total">@sinpes.Sum(payment => payment.Value).ToCRC()</strong></div>
+                <div id="@kind-rows">
+                    @foreach(var item in groups[i]) { <partial name="_MovementRow" model="item" /> }
+                </div>
+                <template id="@kind-row-template"><partial name="_MovementRow" model="new MovementRow(kinds[i])" /></template>
+                <div class="movement-total" hidden>Total @names[i] <strong></strong></div>
             </section>
-        </section>
-        <section id="cash-expenses" data-movement-panel="1" hidden="@(active != 1)" class="card card-body mb-4">
-                <section class="mb-4" aria-labelledby="providers-heading">
-                    <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
-                        <div><h3 id="providers-heading" class="h6 mb-1">Pagos a proveedores</h3>
-
-                        </div>
-                        <button type="button" class="btn btn-sm btn-outline-primary" id="add-provider">Agregar pago a proveedor</button>
-                    </div>
-                    <div class="cash-optional-table"><table class="table align-middle cash-entries">
-
-                        <tbody id="provider-rows">
-                        @foreach(var provider in cash.Providers) { <partial name="_ProviderPayment" model="provider" /> }
-                        </tbody>
-                    </table></div>
-                    <template id="provider-row-template"><partial name="_ProviderPayment" model="new ProviderExpense()" /></template>
-                </section>
-        </section>
-        <section id="cash-prizes" data-movement-panel="2" hidden="@(active != 2)" class="card card-body mb-4">
-                <section aria-labelledby="prizes-heading">
-                    <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
-                        <div><h3 id="prizes-heading" class="h6 mb-1">Premios pagados</h3>
-                        </div>
-                        <div class="d-flex gap-2 align-items-start">
-                            <button type="button" class="btn btn-sm btn-outline-primary" id="add-prize">Agregar premio</button>
-                        </div>
-                    </div>
-                    <div class="cash-optional-table"><table class="table align-middle cash-entries">
-
-                        <tbody id="prize-rows">
-                        @foreach(var prize in prizes) { <partial name="_CashPrize" model="prize" /> }
-                        </tbody>
-                    </table></div>
-                    <template id="prize-row-template"><partial name="_CashPrize" model="new CashPrize()" /></template>
-                </section>
-        </section>
+        }
     </form>
 
 </div>

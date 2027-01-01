@@ -124,14 +124,17 @@
         <div class="calendar-weekdays">
             @foreach(var dayName in new[] { "Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb" }) { <span>@dayName</span> }
         </div>
-        <form asp-action="Copy" method="post" id="calendar-copy-form" hidden>
+        <form asp-action="Copy" method="post" id="calendar-copy-form" class="alert alert-info" hidden>
             <input type="hidden" name="sourceDate" />
-            <input type="hidden" name="targetDate" />
+            <p role="status" class="mb-2"></p>
+            <div class="d-flex flex-wrap gap-2 align-items-end">
+                <label>Desde<input type="date" class="form-control" name="targetDate" required /></label>
+                <label>Hasta (opcional)<input type="date" class="form-control" name="endDate" /></label>
+                <button class="btn btn-primary" type="submit">Pegar turnos</button>
+                <button type="button" class="btn btn-light" id="calendar-cancel-copy">Cancelar</button>
+            </div>
+            <small>Incluye ambas fechas. Se omiten el día original y los turnos que se superponen. Máximo 366 días.</small>
         </form>
-        <div class="alert alert-info py-2" id="calendar-paste-status" hidden>
-            <span role="status"></span>
-            <button type="button" class="btn btn-sm btn-outline-secondary ms-2" id="calendar-cancel-copy">Cancelar</button>
-        </div>
         <div class="calendar-days shift-calendar">
             @for(var index = 0; index < 42; index++)
             {

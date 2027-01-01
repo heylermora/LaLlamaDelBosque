@@ -964,3 +964,65 @@ span.material-icons.star {
 }
 
 .cash-fund-options summary { color: var(--primary-strong); font-size: .875rem; }
+
+/* Registro por turno */
+.movement-panel, #exit-dialog {
+    background: white;
+    border: 1px solid #dae2ed;
+    border-radius: 16px;
+    padding: clamp(12px, 2vw, 24px);
+}
+#exit-dialog { width: min(94%, 390px); margin: auto; }
+#exit-dialog::backdrop { background: #10234266; }
+.movement-heading, .movement-actions, .movement-total {
+    display: flex; align-items: center; gap: .6rem; justify-content: space-between;
+}
+.movement-heading h2 { font-size: 1.15rem; margin: 0; }
+.movement-heading [data-count] { font-size: .9rem; color: #576883; margin-left: .35rem; }
+.movement-row {
+    display: grid;
+    grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto;
+    align-items: end;
+    gap: .65rem 1rem;
+    border-top: 1px solid #e1e7ef;
+    margin-top: 1rem;
+    padding-top: 1rem;
+}
+#sinpe-rows .movement-row { grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr) auto auto; }
+.movement-row label { min-width: 0; font-size: .94rem; font-weight: 600; color: #394c65; margin: 0; }
+.movement-row .form-control, .movement-row .ds-money-field { display: block; width: 100%; margin-top: .3rem; }
+.movement-row .form-control { min-height: 44px; font-size: 1rem; }
+.movement-row .ds-money-field input { margin: 0; }
+.movement-row .payment-check {
+    display: flex; align-items: center; gap: .55rem; min-height: 44px; white-space: nowrap;
+    padding: 0 .75rem; border-radius: 10px; background: #f1f5fa; cursor: pointer;
+}
+.payment-check input { width: 20px; height: 20px; accent-color: #137653; cursor: pointer; }
+.payment-check:has(:checked) { background: #e4f6ed; color: #116047; }
+.movement-actions { justify-content: flex-end; min-width: 166px; }
+.movement-actions button {
+    display: inline-flex; align-items: center; justify-content: center; gap: .4rem;
+    height: 44px; border-radius: 10px; border: 1px solid #ccd6e2;
+    background: white; color: #55657a; font-weight: 600; min-width: 44px;
+}
+.movement-actions svg { width: 20px; height: 20px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; }
+.movement-actions .save-entry { background: #2258cb; color: white; border-color: #2258cb; padding: 0 .85rem; }
+.movement-actions .save-entry:hover { background: #1846a6; }
+.movement-actions .remove-row:hover { color: #ae2323; background: #fff2f2; border-color: #efbbbb; }
+.movement-actions button:disabled { opacity: .6; }
+.movement-row.is-saved .save-entry, .movement-row .entry-status:empty { display: none; }
+.movement-row .entry-status { grid-column: 1/-1; text-align: right; font-size: .88rem; }
+.movement-total:not([hidden]) { margin-top: 1rem; padding-top: 1rem; border-top: 1px solid #dae2ed; }
+@media (max-width: 991px) {
+    .movement-row, #sinpe-rows .movement-row { grid-template-columns: repeat(2,minmax(0,1fr)); gap: .75rem .5rem; }
+    .movement-actions { grid-column: 2; min-width: 0; gap: .4rem; }
+    .movement-row .payment-check { padding: 0 .35rem; font-size: .86rem; gap: .3rem; }
+    .movement-actions .save-entry { padding: 0 .55rem; }
+    .movement-actions .save-entry svg { display: none; }
+}
+@media (max-width: 480px) {
+    .movement-row, #sinpe-rows .movement-row { grid-template-columns: minmax(0,1fr); }
+    .movement-actions { grid-column: 1; }
+    .movement-actions .save-entry { flex: 1; }
+    .movement-actions .save-entry svg { display: block; }
+}

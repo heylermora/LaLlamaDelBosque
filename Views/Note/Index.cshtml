@@ -73,8 +73,7 @@
                 <div class="cash-ledger-item">
                     <label for="countedCash" class="form-label">Efectivo</label>
                     <input id="countedCash" name="countedCash" class="form-control" type="number" data-money min="0" step="0.01"
-                           value="@Entered("countedCash")" aria-describedby="counted-cash-help" required />
-                    <small id="counted-cash-help" class="form-text">Cuente todo el efectivo de caja antes de separar lo que va a dejar.</small>
+                           value="@Entered("countedCash")" required />
                 </div>
                 <div class="cash-ledger-item">
                     <label for="finalCash" class="form-label">Caja final</label>
@@ -156,8 +155,7 @@
                            value="@Entered("providerFinalCash")" />
                 </div>
                 <div class="cash-ledger-item">
-                    <label for="accountsReceivable" class="form-label">Cuentas por cobrar</label>
-                    <input id="accountsReceivable" name="accountsReceivable" class="form-control" type="number" data-money min="0" step="0.01" value="@Entered("accountsReceivable")" />
+                    <div class="cash-ledger-total"><span>Cuentas por cobrar</span><strong>@Model.AccountsReceivable.ToCRC()</strong></div>
                 </div>
             </div>
         </div>

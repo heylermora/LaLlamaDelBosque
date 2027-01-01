@@ -82,6 +82,7 @@ namespace LaLlamaDelBosque.Controllers
             var schedule = DaySchedules(date).First(item => item.Id == scheduleId);
             ViewBag.ShiftDate = DayKey(date);
             ViewBag.PendingWorkerName = schedule.Name;
+            ViewBag.ExitTime = _timeProvider.GetLocalNow().ToString("HH:mm");
             ViewBag.PendingExit = _cashRegister.PendingShiftExits.TryGetValue(schedule.Id, out var exit) ? exit : (DateTime?)null;
             ViewBag.ActiveSection = section switch { "salidas" or "proveedores" => 1, "premios" => 2, _ => 0 };
             ViewBag.QuickEntry = section switch { "sinpe" => "sinpe", "proveedores" => "provider", "premios" => "prize", _ => "" };
@@ -334,6 +335,7 @@ namespace LaLlamaDelBosque.Controllers
             ViewBag.SubmittedForm = submitted;
             var model = attempted ?? RecordedMovements(date);
             model.DailyLotterySales = LotterySalesFor(date);
+            model.AccountsReceivable = Receivable();
             return View(nameof(Index), model);
         }
 
@@ -343,6 +345,9 @@ namespace LaLlamaDelBosque.Controllers
             return new CashRegisterClose { ShiftDate = date, Providers = ProvidersFor(), Prizes = prizes,
                 PrizePayments = Math.Round(prizes.Sum(prize => prize.CashPaid), 2) };
         }
+
+        private static double Receivable() => Math.Round(JsonFile.ReadOrDefault("Credits", new CreditModel())
+            .Credits.Sum(credit => credit.CreditSummary.Total), 2);
 
         private static double LotterySalesFor(DateTime date) =>
             Math.Round(JsonFile.ReadOrDefault("Papers", new PaperModel()).Papers
@@ -458,7 +463,7 @@ namespace LaLlamaDelBosque.Controllers
 
             close.InitialCash = Amount("initialCash");
             close.FinalCash = Amount("finalCash");
-            close.AccountsReceivable = Amount("accountsReceivable");
+            close.AccountsReceivable = Receivable();
             close.CountedCash = Amount("countedCash");
             close.CashRemoved = Math.Max(0, Math.Round(close.CountedCash.Value - close.FinalCash, 2));
             close.ProviderInitialCash = Amount("providerInitialCash");
