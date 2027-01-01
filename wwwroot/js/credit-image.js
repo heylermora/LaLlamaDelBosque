@@ -37,37 +37,20 @@
         path('M30 786 C193 739 349 855 560 819 Q792 770 1050 738 V880 H30Z', forest);
         path('M30 812 Q164 775 362 841 T763 834 Q963 791 1050 790 V880 H30Z', shade);
 
-        // Llama del bosque: copa extendida, ramas abiertas y racimos en flor.
-        const crown = new Path2D('M-58 -53 Q-72 -64 -53 -72 Q-54 -84 -33 -83 Q-25 -96 -8 -90 Q9 -102 24 -89 Q45 -91 46 -78 Q64 -79 61 -68 Q76 -54 52 -51 Q45 -42 24 -47 Q16 -40 2 -46 Q-16 -38 -29 -47 Q-52 -42 -58 -53Z');
-        function flameTree(x, y, scale, mirror, distant = false) {
+        // La silueta de la copa sugiere la floración sin dibujar flores individuales.
+        function flameTree(x, y, scale) {
             ctx.save();
             ctx.translate(x, y);
-            ctx.scale(mirror ? -scale : scale, scale);
-            const trunk = distant ? forest : shade;
-            path('M-7 4 Q0 -22 -8 -35 L-44 -61 L-33 -60 L-10 -45 L-19 -72 L-12 -70 L0 -39 L9 -68 L15 -68 L8 -44 L39 -62 L46 -60 Q10 -40 5 -28 Q2 -10 8 4Z', trunk);
-            ctx.fillStyle = trunk;
-            ctx.fill(crown);
-            if (!distant) {
-                path('M-60 -62 Q-68 -71 -47 -75 Q-39 -90 -18 -84 Q3 -100 18 -86 Q43 -92 46 -74 Q68 -74 59 -60 Q45 -65 34 -56 Q22 -62 8 -56 Q-8 -68 -26 -56 Q-40 -66 -60 -62Z', forest);
-                for (const [dx, dy, size] of [[-53,-69,.78],[-36,-79,1],[-14,-86,.9],[5,-91,1],[27,-84,1.1],
-                    [47,-73,.9],[58,-61,.62],[-31,-62,.68],[-5,-70,1],[19,-64,.75],[36,-56,.6]]) {
-                    ctx.save();
-                    ctx.translate(dx, dy);
-                    ctx.scale(size, size);
-                    path('M0 6 Q-12 5 -14 -5 L-9 -4 Q-12 -12 -5 -10 Q-2 -20 3 -11 Q12 -16 10 -6 L15 -7 Q14 4 0 6Z', hill);
-                    path('M0 2 Q-7 0 -8 -6 L-3 -4 L0 -11 L3 -5 L9 -8 Q7 0 0 2Z', ridge);
-                    ctx.restore();
-                }
-            }
+            ctx.scale(scale, scale);
+            path('M-5 4 Q0 -27 -5 -36 L-34 -59 L-3 -43 L0 -66 L4 -42 L34 -56 Q-2 -35 5 4Z', shade);
+            path('M-56 -49 C-74 -54 -58 -76 -34 -75 C-20 -96 22 -95 34 -76 C63 -75 76 -49 49 -47 Q0 -42 -56 -49Z', shade);
+            path('M-57 -61 Q-49 -76 -30 -75 C-13 -95 21 -91 33 -75 Q11 -78 -1 -66 Q-26 -71 -57 -61Z', forest);
             ctx.restore();
         }
-        for (let i = 0; i < 22; i++) {
-            flameTree(613 + 20 * i, 817 - i * 3.3, .16 + (i * 7 % 9) / 65, i % 2, true);
-        }
-        for (const [x, y, scale] of [[217,828,.54],[139,817,.83],[48,829,1.09],
-            [812,840,.5],[891,826,.78],[1010,823,1.36]]) {
-            flameTree(x, y, scale, x > 500);
-        }
+        flameTree(108, 809, .95);
+        flameTree(203, 824, .55);
+        flameTree(973, 804, 1.12);
+
         ctx.translate(105, 12);
         path('M703 615 Q715 611 724 620 Q731 608 746 609 Q730 614 725 627 Q717 618 703 615 M762 599 Q771 597 778 603 Q783 595 793 595 Q784 598 779 609 Q771 602 762 599', shade);
         ctx.restore();
