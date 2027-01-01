@@ -21,17 +21,17 @@
                 <div id="app-menu" class="navbar-collapse collapse d-sm-inline-flex justify-content-between">
                     <ul class="navbar-nav flex-grow-1">
                         <li class="nav-item">
-                            <a class="nav-link" asp-area="" asp-controller="Credit" asp-action="Index">Cobros y créditos de clientes</a>
+                            <a class="nav-link" asp-area="" asp-controller="Credit" asp-action="Index">Créditos</a>
                         </li>
                         <li class="nav-item">
-                            <a class="nav-link" asp-area="" asp-controller="Schedule" asp-action="Calendar">Caja y turnos</a>
+                            <a class="nav-link" asp-area="" asp-controller="Schedule" asp-action="Calendar" title="Calendario de turnos y cierre de caja">Turnos</a>
                         </li>
                         <li class="nav-item">
-                            <a class="nav-link" asp-area="" asp-controller="Worker" asp-action="Index">Colaboradores</a>
+                            <a class="nav-link" asp-area="" asp-controller="Worker" asp-action="Index">Personal</a>
                         </li>
                         <li class="nav-item dropdown">
                             <a class="nav-link dropdown-toggle" asp-area="" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                                Ventas de lotería
+                                Lotería
                             </a>
                             <ul class="dropdown-menu">
                                 <li><a class="dropdown-item" asp-area="" asp-controller="Lottery" asp-action="Create">Registrar venta por sorteo</a></li>
@@ -41,7 +41,7 @@
                         </li>
                         <li class="nav-item dropdown disabled">
                             <a class="nav-link dropdown-toggle disabled" asp-area="" role="button" data-bs-toggle="dropdown" aria-expanded="false">
-                                Inventario y productos
+                                Inventario
                             </a>
                             <ul class="dropdown-menu">
                                 <li><a class="dropdown-item" asp-area="" asp-controller="Inventory" asp-action="Index">Consultar inventario</a></li>
