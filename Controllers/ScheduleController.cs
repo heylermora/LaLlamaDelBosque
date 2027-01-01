@@ -15,7 +15,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
     private CashRegisterModel Cash => cash ??= JsonFile.ReadOrDefault("CashRegister", new CashRegisterModel());
     private DateTime Now => timeProvider.GetLocalNow().DateTime;
 
-    public IActionResult Index(DateTime? shiftDate) => RedirectToAction(nameof(Turn), new { shiftDate });
+    public IActionResult Index(DateTime? shiftDate) => RedirectToAction(nameof(Calendar), new { shiftDate });
 
     [HttpGet]
     public IActionResult QuickMovement(string? section)
@@ -33,7 +33,13 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         return RedirectToAction(nameof(Turn), "Schedule", new { quick = section }, "choose-quick-shift");
     }
 
-    public IActionResult Turn(DateTime? shiftDate, string? quick)
+    public IActionResult Calendar(DateTime? shiftDate) => SchedulePage(nameof(Calendar), shiftDate);
+
+    public IActionResult Summary(DateTime? shiftDate) => SchedulePage(nameof(Summary), shiftDate);
+
+    public IActionResult Turn(DateTime? shiftDate, string? quick) => SchedulePage(nameof(Turn), shiftDate, quick);
+
+    private IActionResult SchedulePage(string page, DateTime? shiftDate, string? quick = null)
     {
         var date = shiftDate?.Date ?? Now.Date;
         if(!ModelState.IsValid || !ValidDate(date))
@@ -56,15 +62,24 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
             ViewBag.QuickShifts = QuickMovementShifts();
         }
         ViewBag.ShiftDate = date;
-        ViewBag.CalendarSchedules = Schedules.Schedules.GroupBy(schedule => schedule.CreatedDate.Date)
-            .ToDictionary(group => group.Key, group => group.OrderBy(schedule => schedule.CreatedDate).ToList());
+        if(page == nameof(Calendar))
+        {
+            ViewBag.CalendarSchedules = Schedules.Schedules.GroupBy(schedule => schedule.CreatedDate.Date)
+                .ToDictionary(group => group.Key, group => group.OrderBy(schedule => schedule.CreatedDate).ToList());
+            return View(page);
+        }
+        var dayShifts = Schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == date)
+            .OrderBy(schedule => schedule.CreatedDate).ToList();
         ViewBag.DailyClosings = Cash.CashClosings.Where(close => close.ShiftDate.Date == date)
             .OrderBy(close => close.ClosedAt).ToList();
-        ViewBag.PendingExits = Cash.PendingShiftExits;
-        ViewBag.Editable = Schedules.Schedules.Where(CanEdit).Select(schedule => schedule.Id).ToHashSet();
+        if(page == nameof(Turn))
+        {
+            ViewBag.PendingExits = Cash.PendingShiftExits;
+            ViewBag.Editable = dayShifts.Where(CanEdit).Select(schedule => schedule.Id).ToHashSet();
+            return View(page, dayShifts);
+        }
         ViewBag.DayNotes = (Cash.Notes ?? JsonFile.ReadOrDefault("Notes", new NoteModel()).Notes)
             .Where(note => note.ShiftDate.Date == date).ToList();
-        var dayShifts = Schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == date).ToList();
         var activeMovements = dayShifts.ToDictionary(shift => shift.Id, shift => new CashRegisterClose
         {
             Providers = Cash.ShiftProviders.GetValueOrDefault(shift.Id) ?? [],
@@ -74,8 +89,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         ViewBag.DayPrizeDrafts = activeMovements.Values.Sum(draft => draft.PrizePayments);
         ViewBag.DayProviderDrafts = activeMovements.Values.SelectMany(draft => draft.Providers)
             .Concat(Cash.PendingProviders.GetValueOrDefault(date.ToString("yyyy-MM-dd")) ?? []).ToList();
-        return View(Schedules.Schedules.Where(schedule => schedule.CreatedDate.Date == date)
-            .OrderBy(schedule => schedule.CreatedDate));
+        return View(page, dayShifts);
     }
 
     [HttpGet]
@@ -165,7 +179,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         if(copied > 0)
             SaveSchedules();
         TempData["ScheduleSuccess"] = $"Horarios copiados: {copied}. Omitidos por coincidencia, datos inválidos o colaborador inactivo: {attempted - copied}.";
-        return Day(targetDate);
+        return RedirectToAction(nameof(Calendar), new { shiftDate = targetDate.ToString("yyyy-MM-dd") });
     }
 
     [HttpPost, ValidateAntiForgeryToken]

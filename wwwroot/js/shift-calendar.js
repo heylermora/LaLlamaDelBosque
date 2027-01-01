@@ -1,48 +1,81 @@
 (() => {
     const form = document.querySelector('#calendar-copy-form');
-    const status = form;
     const calendar = document.querySelector('.shift-calendar');
-    const key = 'copied-shift-day';
-    const dates = new Intl.DateTimeFormat('es-CR', { day: 'numeric', month: 'long', timeZone: 'UTC' });
-    let source = sessionStorage.getItem(key);
+    const start = form.elements.targetDate;
+    const end = form.elements.endDate;
+    const source = form.elements.sourceDate;
+    const key = 'shift-copy-range';
+    const dates = new Intl.DateTimeFormat('es-CR', { dateStyle: 'long', timeZone: 'UTC' });
+    let active = start;
 
-    function setMode(date) {
-        source = date;
-        form.elements.sourceDate.value = source || "";
-        form.elements.targetDate.value = form.elements.endDate.value = "";
-        form.elements.endDate.removeAttribute("min");
-        if (source) sessionStorage.setItem(key, source);
-        else sessionStorage.removeItem(key);
-        calendar.classList.toggle('is-pasting', Boolean(source));
-        status.hidden = !source;
-        if (source) status.querySelector('[role=status]').textContent =
-            `Horarios del ${dates.format(new Date(source))} copiados. Elegí un día o un rango de fechas.`;
+    function render() {
+        const copying = Boolean(source.value);
+        form.hidden = !copying;
+        calendar.classList.toggle('is-pasting', copying);
+        end.min = start.value;
+        if (start.value && end.value < start.value) end.value = '';
+        for (const field of [start, end]) field.classList.toggle('picking', active === field);
         for (const button of calendar.querySelectorAll('[data-paste-date]')) {
-            button.hidden = !source;
-            button.disabled = button.dataset.pasteDate === source;
+            const date = button.dataset.pasteDate;
+            button.hidden = !copying;
+            button.disabled = active === end && date < start.value;
+            button.classList.toggle('range-edge', date === start.value || date === end.value);
+            button.classList.toggle('in-range', !!start.value && start.value < date && date < end.value);
         }
+        if (copying) {
+            form.querySelector('[role=status]').textContent =
+                'Copiando turnos del ' + dates.format(new Date(source.value)) +
+                '. Elegí en el calendario la fecha ' + (active === start ? 'de inicio.' : 'final, si querés repetirlos varios días.');
+        }
+        try {
+            if (copying) sessionStorage.setItem(key, JSON.stringify([source.value, start.value, end.value, active.name]));
+            else sessionStorage.removeItem(key);
+        } catch { /* El rango también funciona sin almacenamiento entre páginas. */ }
     }
 
-    function syncDates() {
-        const end = form.elements.endDate;
-        end.min = form.elements.targetDate.value;
-        if (end.value < end.min) end.value = "";
+    function reset(date = '') {
+        source.value = date;
+        start.value = end.value = '';
+        active = start;
+        render();
+        if (date) start.focus();
     }
-    form.elements.targetDate.addEventListener("change", syncDates);
-    form.addEventListener("submit", () => sessionStorage.removeItem(key));
-    setMode(source);
-    document.querySelector('#calendar-cancel-copy').addEventListener('click', () => setMode(null));
+
+    for (const field of [start, end]) {
+        field.addEventListener('focus', () => { active = field; render(); });
+        field.addEventListener('change', () => {
+            if (field === start && start.value) active = end;
+            render();
+        });
+        field.addEventListener('click', () => { active = field; render(); });
+    }
+    form.addEventListener('submit', () => {
+        try { sessionStorage.removeItem(key); } catch {}
+    });
+    document.querySelector('#calendar-cancel-copy').addEventListener('click', () => reset());
     calendar.addEventListener('click', event => {
         const copy = event.target.closest('[data-copy-date]');
-        if (copy) {
-            setMode(copy.dataset.copyDate);
-            form.elements.targetDate.focus();
-            return;
-        }
-        const paste = event.target.closest('[data-paste-date]');
-        if (!paste || !source || paste.disabled) return;
-        form.elements.targetDate.value = paste.dataset.pasteDate;
-        syncDates();
-        form.elements.endDate.focus();
+        if (copy) return reset(copy.dataset.copyDate);
+        const button = event.target.closest('.calendar-day')?.querySelector('[data-paste-date]');
+        if (!source.value || !button || button.disabled) return;
+        active.value = button.dataset.pasteDate;
+        active = start.value ? end : start;
+        render();
     });
+
+    function restore() {
+        try {
+            const data = JSON.parse(sessionStorage.getItem(key));
+            if (data) {
+                source.value = data[0];
+                start.value = data[1];
+                end.value = data[2];
+                active = data[3] === end.name ? end : start;
+                return render();
+            }
+        } catch {}
+        reset();
+    }
+    restore();
+    window.addEventListener('pageshow', event => { if (event.persisted) restore(); });
 })();

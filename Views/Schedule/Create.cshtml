@@ -6,7 +6,7 @@
     var date = Model.CreatedDate.ToString("yyyy-MM-dd");
 }
 <div class="container py-3">
-    <a asp-action="Turn" asp-route-shiftDate="@date">Volver al calendario</a>
+    <a asp-action="Calendar" asp-route-shiftDate="@date">Volver al calendario</a>
     <h1 class="display-6 my-3">@ViewData["Title"]</h1>
     @if(workers.Count == 0)
     {

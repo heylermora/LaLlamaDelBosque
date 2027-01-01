@@ -1,0 +1,72 @@
+@using System.Globalization
+@using LaLlamaDelBosque.Utils
+@{
+    ViewData["Title"] = "Calendario de turnos";
+    var date = (DateTime)ViewBag.ShiftDate;
+    var now = (DateTime)ViewBag.Now;
+    var month = new DateTime(date.Year, date.Month, 1);
+    var first = month.AddDays(-(int)month.DayOfWeek);
+    var culture = new CultureInfo("es-CR");
+    var calendar = (Dictionary<DateTime,List<Schedule>>)ViewBag.CalendarSchedules;
+}
+<div class="container py-3">
+    <partial name="_ScheduleNav" model="date" />
+    @if(TempData["ScheduleError"] is string error) { <p class="alert alert-danger" role="alert">@error</p> }
+    @if(TempData["ScheduleSuccess"] is string success) { <p class="alert alert-success" role="status">@success</p> }
+    <section id="shift-calendar" class="card card-body mb-4" aria-label="Calendario mensual">
+        <div class="d-flex justify-content-between align-items-center mb-3">
+            <a class="btn btn-outline-secondary" asp-action="Calendar" asp-route-shiftDate="@month.AddMonths(-1).ToString("yyyy-MM-dd")" aria-label="Mes anterior">‹</a>
+            <h1 class="h4 mb-0 text-capitalize">@month.ToString("MMMM yyyy", culture)</h1>
+            <a class="btn btn-outline-secondary" asp-action="Calendar" asp-route-shiftDate="@month.AddMonths(1).ToString("yyyy-MM-dd")" aria-label="Mes siguiente">›</a>
+        </div>
+        <form asp-action="Copy" method="post" id="calendar-copy-form" class="alert alert-info" hidden>
+            <input type="hidden" name="sourceDate" />
+            <p role="status" class="mb-2"></p>
+            <div class="d-flex flex-wrap gap-2 align-items-end">
+                <label>Desde<input type="date" class="form-control" name="targetDate" required /></label>
+                <label>Hasta (opcional)<input type="date" class="form-control" name="endDate" /></label>
+                <button class="btn btn-primary" type="submit">Pegar turnos</button>
+                <button type="button" class="btn btn-light" id="calendar-cancel-copy">Cancelar</button>
+            </div>
+            <small>Incluye ambas fechas. Se omiten el día original y los turnos que se superponen. Máximo 366 días.</small>
+        </form>
+        <div class="calendar-weekdays">
+            @foreach(var dayName in new[] { "Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb" }) { <span>@dayName</span> }
+        </div>
+        <div class="calendar-days shift-calendar">
+            @for(var index = 0; index < 42; index++)
+            {
+                var day = first.AddDays(index);
+                var dayText = day.ToString("yyyy-MM-dd");
+                <div class="calendar-day @(day.Month != month.Month ? "outside" : "") @(day == now.Date ? "selected" : "")">
+                    <div class="calendar-day-actions">
+                        <a class="shift-day-number" asp-action="Turn" asp-route-shiftDate="@dayText"
+                           aria-label="Turnos del @day.ToString("D", culture)">@day.Day</a>
+                        <a class="calendar-tool add-shift" asp-action="Create" asp-route-shiftDate="@dayText"
+                           aria-label="Crear horario el @day.ToString("D", culture)">+</a>
+                        @if(calendar.ContainsKey(day))
+                        {
+                            <button type="button" class="calendar-tool" data-copy-date="@dayText" aria-label="Copiar horarios del @day.ToString("D", culture)" title="Copiar horarios">
+                                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><rect x="8" y="8" width="13" height="13" rx="2"/><path d="M15 5V3H3v12h2"/></svg>
+                            </button>
+                        }
+                    </div>
+                    <button type="button" class="calendar-paste" data-paste-date="@dayText" hidden
+                            aria-label="Pegar horarios el @day.ToString("D", culture)"><span>@day.Day</span></button>
+                    @if(calendar.TryGetValue(day, out var shifts))
+                    {
+                        @foreach(var shift in shifts)
+                        {
+                            <a class="shift-calendar-event @(shift.IsCompleted ? "is-closed" : "")" asp-action="Turn" asp-route-shiftDate="@dayText" asp-fragment="shift-@shift.Id">
+                                <time>@shift.CreatedDate.ToString("HH:mm")</time> @shift.Name
+                            </a>
+                        }
+                    }
+                </div>
+            }
+        </div>
+    </section>
+
+</div>
+
+@section Scripts { <script src="~/js/shift-calendar.js" asp-append-version="true"></script> }

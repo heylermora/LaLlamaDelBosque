@@ -1,0 +1,22 @@
+@model DateTime
+@{
+    var current = ViewContext.RouteData.Values["action"]?.ToString();
+    var selected = Model.ToString("yyyy-MM-dd");
+}
+<nav aria-label="Caja y turnos" class="schedule-nav">
+    @foreach(var (action, label) in new[] { ("Calendar", "Calendario"), ("Turn", "Turnos"), ("Summary", "Caja") })
+    {
+        <a asp-action="@action" asp-route-shiftDate="@selected" aria-current="@(current == action ? "page" : null)">@label</a>
+    }
+    @if(current == "Calendar")
+    {
+        <a asp-action="Calendar" class="ms-auto">Hoy</a>
+    }
+    else
+    {
+        <form method="get" asp-action="@current" class="d-flex gap-2 ms-auto">
+            <input type="date" aria-label="Fecha de consulta" name="shiftDate" class="form-control" value="@selected" required />
+            <button class="btn btn-outline-primary">Ir</button>
+        </form>
+    }
+</nav>

@@ -5,7 +5,7 @@
     var payments = (List<Note>)ViewBag.Payments;
 }
 <div class="container py-3">
-    <a asp-controller="Schedule" asp-action="Turn" asp-route-shiftDate="@Model.ShiftDate.ToString("yyyy-MM-dd")" asp-fragment="closing-history">Volver al desglose del día</a>
+    <a asp-controller="Schedule" asp-action="Summary" asp-route-shiftDate="@Model.ShiftDate.ToString("yyyy-MM-dd")" asp-fragment="closing-history">Volver al desglose del día</a>
     <h1 class="display-6 my-3">Cierre #@Model.Id</h1>
     @if(TempData["SuccessMessage"] is string success) { <p class="alert alert-success" role="status">@success</p> }
     <p>@Model.ShiftDate.ToString("dd/MM/yyyy") · @Model.ClosedBy</p>
