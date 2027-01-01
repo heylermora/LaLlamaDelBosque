@@ -29,10 +29,12 @@ namespace LaLlamaDelBosque.Controllers
             _awards = GetAwards();
         }
 
-        public IActionResult Index()
+        public IActionResult Index() => RedirectToAction("Today", "Schedule");
+
+        public IActionResult Admin()
         {
             ViewBag.MissingTodayAwards = !_awards.Awards.Any(a => a.Date.Date == _timeProvider.GetLocalNow().Date);
-            return View(_summary);
+            return View("Index", _summary);
         }
 
         public IActionResult Privacy()

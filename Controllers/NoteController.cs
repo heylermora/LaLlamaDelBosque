@@ -83,8 +83,7 @@ namespace LaLlamaDelBosque.Controllers
             ViewBag.ShiftDate = DayKey(date);
             ViewBag.PendingWorkerName = schedule.Name;
             ViewBag.PendingExit = _cashRegister.PendingShiftExits.TryGetValue(schedule.Id, out var exit) ? exit : (DateTime?)null;
-            ViewBag.ActiveSection = section switch { "salidas" or "proveedores" => 1, "premios" => 2, _ => 0 };
-            ViewBag.QuickEntry = section switch { "sinpe" => "sinpe", "proveedores" => "provider", "premios" => "prize", _ => "" };
+            ViewBag.Section = section;
             ViewBag.CashClose = RecordedMovements(date);
             return View("Movements", PaymentsFor(date, null).OrderBy(note => note.Id).ToList());
         }

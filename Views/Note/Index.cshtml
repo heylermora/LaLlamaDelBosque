@@ -3,6 +3,8 @@
 @using System.Globalization
 
 @{
+    ViewData["Guided"] = true;
+    ViewData["CurrentShift"] = ViewBag.ScheduleId;
     ViewData["Title"] = "Cierre de caja";
     var date = Model.ShiftDate.ToString("yyyy-MM-dd");
     var shiftId = (int)ViewBag.ScheduleId;
@@ -17,22 +19,9 @@
     string? Entered(string name, double? fallback = null) => submitted is null
         ? fallback?.ToString(CultureInfo.InvariantCulture) : submitted[name].ToString();
 }
-
-<div class="container operations-page py-3">
-    <a class="cash-back-link" asp-controller="Schedule" asp-action="Turn" asp-route-shiftDate="@date" asp-fragment="day-shifts">
-        <span class="material-icons" aria-hidden="true">arrow_back</span> Volver al turno
-    </a>
-
-    <header class="d-flex flex-wrap justify-content-between align-items-center gap-3 my-3">
-        <div>
-            <h1 class="display-6 mb-1">Cierre de caja</h1>
-            <p class="text-muted mb-0">@ViewBag.PendingWorkerName · salida @(((DateTime)ViewBag.PendingExit).ToString("dd/MM HH:mm"))</p>
-        </div>
-        <div><label for="cash-day" class="form-label small mb-1">Fecha del turno</label>
-            <input id="cash-day" type="date" class="form-control" value="@date" readonly />
-        </div>
-    </header>
-
+<div class="daily">
+    <a asp-controller="Schedule" asp-action="Today" asp-route-id="@shiftId">← Volver a mi turno</a>
+    <p class="my-3">@ViewBag.PendingWorkerName · @Model.ShiftDate.ToString("dd/MM/yyyy") · Salida @(((DateTime)ViewBag.PendingExit).ToString("HH:mm"))</p>
     @if(TempData["CashSwitchError"] is string switchError) { <p class="alert alert-danger" role="alert">@switchError</p> }
     @if(ViewBag.Error is string error) { <p class="alert alert-danger" role="alert">@error</p> }
 
@@ -54,37 +43,74 @@
         </details>
     }
 
-    <form asp-action="SaveCashClose" method="post" id="close-count-form" class="card card-body mb-4">
+    <form asp-action="SaveCashClose" method="post" id="close-count-form" class="sheet" data-day="@date" data-shift="@shiftId">
         <input type="hidden" name="shiftDate" value="@date" />
         <input type="hidden" name="scheduleId" value="@shiftId" />
 
-        @if(pending > 0)
-        {
-            <p class="alert alert-info py-2" role="status">Hay @pending SINPE por comprobar.</p>
-        }
 
-        <div class="cash-ledger">
-            <div class="cash-ledger-column">
+        <span id="step-count"></span>
+        <progress max="5" value="1" aria-label="Avance del cierre"></progress>
+        <section hidden>
+            <h1 tabindex="-1">¿Cuánto efectivo hay en caja?</h1>
                 <div class="cash-ledger-item">
-                    <label for="initialCash" class="form-label">Caja inicial</label>
-                    <input id="initialCash" name="initialCash" class="form-control" type="number" data-money min="0" step="0.01"
-                           value="@Entered("initialCash")" />
-                </div>
-                <div class="cash-ledger-item">
-                    <label for="countedCash" class="form-label">Efectivo</label>
+                    <label for="countedCash" class="form-label">Efectivo contado</label>
                     <input id="countedCash" name="countedCash" class="form-control" type="number" data-money min="0" step="0.01"
                            value="@Entered("countedCash")" aria-describedby="counted-cash-help" required />
                     <small id="counted-cash-help" class="form-text">Cuente todo el efectivo de caja antes de separar lo que va a dejar.</small>
                 </div>
                 <div class="cash-ledger-item">
-                    <label for="finalCash" class="form-label">Caja final</label>
+                    <label for="initialCash" class="form-label">Dinero al empezar el turno</label>
+                    <input id="initialCash" name="initialCash" class="form-control" type="number" data-money min="0" step="0.01"
+                           value="@Entered("initialCash")" />
+                </div>
+
+        </section>
+        <section hidden>
+            <h1 tabindex="-1">¿Cuánto marca el datáfono?</h1>
+                <div class="cash-ledger-item">
+                    <label for="cardTotal" class="form-label">Total del datáfono</label>
+                    <input id="cardTotal" name="cardTotal" class="form-control" type="number" data-money min="0" step="0.01"
+                           value="@Entered("cardTotal", cards.Count > 0 ? cards.Sum(payment => payment.Value) : null)" />
+                </div>
+
+        </section>
+        <section hidden>
+            <h1 tabindex="-1">¿Cuánto queda para proveedores?</h1>
+                <div class="cash-ledger-item">
+                    <label for="providerFinalCash" class="form-label">Dinero que queda para proveedores</label>
+                    <input id="providerFinalCash" name="providerFinalCash" class="form-control" type="number" data-money min="0" step="0.01"
+                           value="@Entered("providerFinalCash")" />
+                </div>
+                <div class="cash-ledger-item">
+                    <label for="providerInitialCash" class="form-label">Dinero para proveedores al empezar</label>
+                    <input id="providerInitialCash" name="providerInitialCash" class="form-control" type="number" data-money min="0" step="0.01"
+                           value="@Entered("providerInitialCash")" />
+                </div>
+
+        </section>
+        <section hidden>
+            <h1 tabindex="-1">¿Cuánto dejás para el siguiente turno?</h1>
+                <div class="cash-ledger-item">
+                    <label for="finalCash" class="form-label">Dinero que dejo en caja</label>
                     <input id="finalCash" name="finalCash" class="form-control" type="number" data-money min="0" step="0.01"
                            value="@Entered("finalCash")" aria-describedby="final-cash-help cash-allocation" />
                     <small id="final-cash-help" class="form-text">Monto que deja en caja. La referencia es ₡40.000.</small>
                     <p id="cash-allocation" class="small mt-2 mb-0" role="status" hidden></p>
                 </div>
                 <div class="cash-ledger-item">
-                    <div class="cash-ledger-total"><span>SINPES</span><strong>@sinpes.Sum(payment => payment.Value).ToCRC()</strong></div>
+                    <label for="accountsReceivable" class="form-label">Cuentas por cobrar</label>
+                    <input id="accountsReceivable" name="accountsReceivable" class="form-control" type="number" data-money min="0" step="0.01" value="@Entered("accountsReceivable")" />
+                </div>
+
+        </section>
+        <section hidden>
+            <h1 tabindex="-1">Revisá los montos antes de terminar</h1>
+<div id="review"></div>        @if(pending > 0)
+        {
+            <p class="alert alert-info py-2" role="status">Hay @pending SINPE por comprobar.</p>
+        }
+                <div class="cash-ledger-item">
+                    <div class="cash-ledger-total"><span>SINPE</span><strong>@sinpes.Sum(payment => payment.Value).ToCRC()</strong></div>
                     <details>
                         <summary>Ver detalle de SINPE</summary>
                         @if(sinpes.Count == 0) { <p class="small mb-0">No hay SINPE registrados.</p> }
@@ -104,11 +130,6 @@
                     <small class="form-text">Total del día vendido en Tiempos.</small>
                 </div>
                 <div class="cash-ledger-item">
-                    <label for="cardTotal" class="form-label">Tarjeta</label>
-                    <input id="cardTotal" name="cardTotal" class="form-control" type="number" data-money min="0" step="0.01"
-                           value="@Entered("cardTotal", cards.Count > 0 ? cards.Sum(payment => payment.Value) : null)" />
-                </div>
-                <div class="cash-ledger-item">
                     <div class="cash-ledger-total"><span>Total de premios pagados</span><strong>@Model.PrizePayments.ToCRC()</strong></div>
                     <details>
                         <summary>Ver detalle de premios</summary>
@@ -123,21 +144,13 @@
                                         <ul>
                                             @if(prize.FromProviderFund > 0) { <li>Fondo de proveedores · @prize.FromProviderFund.ToCRC()</li> }
                                             @if(prize.FromMainCash > 0) { <li>Caja principal · @prize.FromMainCash.ToCRC()</li> }
-                                            @if(prize.ExternalAmount > 0) { <li>Otro fondo · @prize.ExternalAmount.ToCRC() · @prize.ExternalReference</li> }
+                                            @if(prize.ExternalAmount > 0) { <li>Dinero de otro lugar · @prize.ExternalAmount.ToCRC() · @prize.ExternalReference</li> }
                                         </ul>
                                     </li>
                                 }
                             </ul>
                         }
                     </details>
-                </div>
-            </div>
-
-            <div class="cash-ledger-column">
-                <div class="cash-ledger-item">
-                    <label for="providerInitialCash" class="form-label">Proveedores inicial</label>
-                    <input id="providerInitialCash" name="providerInitialCash" class="form-control" type="number" data-money min="0" step="0.01"
-                           value="@Entered("providerInitialCash")" />
                 </div>
                 <div class="cash-ledger-item">
                     <div class="cash-ledger-total"><span>Suma proveedores</span><strong>@Model.ProviderTotal.ToCRC()</strong></div>
@@ -160,24 +173,17 @@
                         }
                     </details>
                 </div>
-                <div class="cash-ledger-item">
-                    <label for="providerFinalCash" class="form-label">Proveedores final</label>
-                    <input id="providerFinalCash" name="providerFinalCash" class="form-control" type="number" data-money min="0" step="0.01"
-                           value="@Entered("providerFinalCash")" />
-                </div>
-                <div class="cash-ledger-item">
-                    <label for="accountsReceivable" class="form-label">Cuentas por cobrar</label>
-                    <input id="accountsReceivable" name="accountsReceivable" class="form-control" type="number" data-money min="0" step="0.01" value="@Entered("accountsReceivable")" />
-                </div>
-            </div>
-        </div>
-
-        <div class="border-top pt-3 mt-3">
-            <button type="submit" class="btn btn-success">Guardar cierre</button>
+<a asp-action="Movements" asp-route-shiftDate="@date" asp-route-scheduleId="@shiftId" asp-route-section="lista">Corregir pagos y cobros</a>
+        </section>
+        <p class="draft mt-3" role="status"></p>
+        <div class="d-flex gap-2 flex-wrap">
+            <button type="button" class="btn btn-light" id="prev">Anterior</button>
+            <button type="button" class="btn btn-primary" id="next">Continuar</button>
+            <button type="submit" class="btn btn-primary" hidden>Confirmar y terminar mi turno</button>
         </div>
     </form>
 </div>
-
 @section Scripts {
+    <script src="~/js/draft.js" asp-append-version="true"></script>
     <script src="~/js/cash-close.js" asp-append-version="true"></script>
 }

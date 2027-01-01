@@ -8,6 +8,15 @@
     <a asp-controller="Schedule" asp-action="Turn" asp-route-shiftDate="@Model.ShiftDate.ToString("yyyy-MM-dd")" asp-fragment="closing-history">Volver al desglose del día</a>
     <h1 class="display-6 my-3">Cierre #@Model.Id</h1>
     @if(TempData["SuccessMessage"] is string success) { <p class="alert alert-success" role="status">@success</p> }
+    <a asp-controller="Schedule" asp-action="Today" class="btn btn-primary">Volver al inicio</a>
+    <script>
+        try {
+            const prefix = "caja/@Model.ShiftDate.ToString("yyyy-MM-dd")/@Model.ScheduleId/";
+            for (const key of Object.keys(sessionStorage)) {
+                if (key.startsWith(prefix)) sessionStorage.removeItem(key);
+            }
+        } catch { /* Storage may be disabled. */ }
+    </script>
     <p>@Model.ShiftDate.ToString("dd/MM/yyyy") · @Model.ClosedBy</p>
     <dl class="row">
         <dt class="col-7">Caja inicial</dt><dd class="col-5">@Model.InitialCash.ToCRC()</dd>

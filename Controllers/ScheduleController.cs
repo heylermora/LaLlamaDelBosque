@@ -16,6 +16,32 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
     private DateTime Now => timeProvider.GetLocalNow().DateTime;
 
     public IActionResult Index(DateTime? shiftDate) => RedirectToAction(nameof(Turn), new { shiftDate });
+    [HttpGet]
+    public IActionResult Hours(int? id, DateTime? from)
+    {
+        var first = from?.Date ?? Now.Date;
+        ViewBag.Start = first;
+        ViewBag.ScheduleId = id;
+        return View(Schedules.Schedules.Where(s => s.CreatedDate < first.AddDays(7) && s.FinishDate >= first)
+            .OrderBy(s => s.CreatedDate).ToList());
+    }
+
+    [HttpGet]
+    public IActionResult Today(int? id, bool choose = false)
+    {
+        var now = Now;
+        var shifts = Schedules.Schedules.Where(s => !s.IsCompleted && s.CreatedDate <= now
+            && (s.FinishDate.Date >= now.Date || s.Id == id)
+            && !Cash.CashClosings.Any(c => c.ScheduleId == s.Id))
+            .OrderByDescending(s => s.FinishDate >= now).ThenBy(s => s.CreatedDate).ToList();
+        var current = shifts.Where(s => s.FinishDate >= now).ToList();
+        ViewBag.Selected = choose ? null : id.HasValue ? shifts.Find(s => s.Id == id)
+            : current.Count == 1 ? current[0] : shifts.Count == 1 ? shifts[0] : null;
+        ViewBag.Now = now;
+        ViewBag.Exits = Cash.PendingShiftExits;
+        return View(shifts);
+    }
+
 
     [HttpGet]
     public IActionResult QuickMovement(string? section)
@@ -161,7 +187,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
     }
 
     [HttpPost, ValidateAntiForgeryToken]
-    public IActionResult Finish(int id, TimeOnly? exitTime)
+    public IActionResult Finish(int id, TimeOnly? exitTime, bool guided = false)
     {
         var schedule = Schedules.Schedules.FirstOrDefault(item => item.Id == id);
         if(schedule is null)
@@ -171,6 +197,7 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         if(!ModelState.IsValid || !exitTime.HasValue || !ShiftStore.TryExit(schedule, exitTime.Value, Now, out var exit))
         {
             TempData["ScheduleError"] = "La salida debe ser posterior a la entrada y hasta la hora actual, en la fecha de salida programada.";
+            if(guided) return RedirectToAction(nameof(Today), new { id });
             return Day(schedule.CreatedDate);
         }
 

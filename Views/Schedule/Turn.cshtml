@@ -80,6 +80,7 @@
                         @if(!shift.IsCompleted && !future)
                         {
                             <div class="shift-quick-actions mb-3" aria-label="Registro rápido de @shift.Name">
+                                <a class="btn btn-outline-primary btn-sm" asp-action="Today" asp-route-id="@shift.Id">Abrir turno</a>
                                 <a class="btn btn-outline-primary btn-sm" asp-controller="Note" asp-action="Movements"
                                    asp-route-shiftDate="@selected" asp-route-scheduleId="@shift.Id" asp-route-section="sinpe">Registrar SINPE</a>
                                 <a class="btn btn-outline-primary btn-sm" asp-controller="Note" asp-action="Movements"
@@ -88,11 +89,11 @@
                                    asp-route-shiftDate="@selected" asp-route-scheduleId="@shift.Id" asp-route-section="premios">Pagar premio</a>
                             </div>
                             <form asp-action="Finish" asp-route-id="@shift.Id" method="post" class="mb-2">
-                                <label class="form-label" for="exit-@shift.Id">Hora de salida real</label>
+                                <label class="form-label" for="exit-@shift.Id">¿A qué hora terminaste?</label>
                                 <div class="input-group">
                                     <input id="exit-@shift.Id" name="exitTime" type="time" class="form-control"
                                            value="@(suggested.Date == shift.FinishDate.Date && suggested > shift.CreatedDate ? suggested.ToString("HH:mm") : null)" required />
-                                    <button type="submit" class="btn btn-success">Pasar a Caja</button>
+                                    <button type="submit" class="btn btn-success">Contar dinero</button>
                                 </div>
                                 <span class="form-text">En un turno nocturno, una hora anterior a la entrada se registra para el día siguiente. El turno finaliza al guardar el cierre de caja.</span>
                             </form>

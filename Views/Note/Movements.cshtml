@@ -1,118 +1,83 @@
 @model IEnumerable<Note>
 @using LaLlamaDelBosque.Utils
-@using System.Globalization
+@using System.Text.Json
 @{
-
+    ViewData["Guided"] = true;
+    ViewData["CurrentShift"] = ViewBag.ScheduleId;
+    ViewData["Title"] = "Pagos y cobros";
     var date = (string)ViewBag.ShiftDate;
     var shiftId = (int)ViewBag.ScheduleId;
     var cash = (CashRegisterClose)ViewBag.CashClose;
-    var sinpes = Model.Where(payment => payment.PaymentMethod == NotePaymentMethod.SINPE).ToList();
-    var prizes = cash.Prizes ?? new List<CashPrize>();
-    var active = (int)ViewBag.ActiveSection;
-    var titles = new[] { "Registrar SINPE", "Pagar proveedor", "Pagar premio" };
-    ViewData["Title"] = titles[active];
+    var entries = new List<(string Kind, string Label, double Amount, object Fields)>();
+    foreach(var n in Model.Where(n => n.PaymentMethod == NotePaymentMethod.SINPE))
+    {
+        var customer = string.IsNullOrWhiteSpace(n.CustomerName) ? n.Title : n.CustomerName;
+        entries.Add(("sinpe", $"SINPE · {customer}" + (n.IsVerified ? " · Comprobado" : " · Por comprobar"), n.Value,
+            new { id = n.Id, customer, amount = n.Value, verified = n.IsVerified }));
+    }
+    foreach(var p in cash.Providers)
+        entries.Add(("proveedores", $"Proveedor · {p.Name}", p.Amount, new { providerIds = p.Id, providerNames = p.Name,
+            providerFund = p.FromProviderFund, providerCash = p.FromMainCash, providerExternal = p.FromExternal, providerReferences = p.Reference }));
+    foreach(var p in cash.Prizes ?? [])
+        entries.Add(("premios", $"Premio · {p.Name}", p.CashPaid, new { prizeId = p.Id, prizeClients = p.Name,
+            prizeFund = p.FromProviderFund, prizeCash = p.FromMainCash, prizeExternal = p.ExternalAmount, prizeReferences = p.ExternalReference }));
 }
-<div class="container operations-page py-3">
-    <a class="cash-back-link" asp-controller="Schedule" asp-action="Turn" asp-route-shiftDate="@date" asp-fragment="day-shifts">
-        <span class="material-icons" aria-hidden="true">arrow_back</span> Volver al turno
-    </a>
-    <header class="d-flex flex-wrap justify-content-between align-items-center gap-3 my-3">
-        <div><h1 class="display-6 mb-1" id="movement-title">@titles[active]</h1><p class="text-muted mb-0">@ViewBag.PendingWorkerName · @date</p></div>
-        @if(ViewBag.PendingExit is DateTime)
+<div class="daily">
+    <a asp-controller="Schedule" asp-action="Today" asp-route-id="@shiftId">← Volver a mi turno</a>
+    <p class="mt-3">@ViewBag.PendingWorkerName · @DateTime.Parse(date).ToString("dd/MM/yyyy")</p>
+    <div id="notice" role="status"></div>
+    <section id="history" class="sheet">
+        <h1>Pagos y cobros</h1>
+        <a class="btn btn-primary" asp-controller="Schedule" asp-action="Today" asp-route-id="@shiftId">Registrar otro pago o cobro</a>
+        @if(entries.Count == 0) { <p>Aún no hay pagos ni cobros.</p> }
+        @foreach(var group in entries.GroupBy(e => e.Kind))
         {
-            <a class="btn btn-outline-success" asp-action="Index" asp-route-shiftDate="@date" asp-route-scheduleId="@shiftId">Volver al cierre de caja</a>
-        }
-    </header>
-    <nav class="cash-steps movement-tabs mb-3" aria-label="Tipos de movimiento">
-        <ol>
-            <li><button type="button" data-movement-tab="0" aria-controls="cash-payments"><span class="material-icons" aria-hidden="true">payments</span>SINPE</button></li>
-            <li><button type="button" data-movement-tab="1" aria-controls="cash-expenses"><span class="material-icons" aria-hidden="true">receipt_long</span>Proveedores</button></li>
-            <li><button type="button" data-movement-tab="2" aria-controls="cash-prizes"><span class="material-icons" aria-hidden="true">emoji_events</span>Premios</button></li>
-        </ol>
-    </nav>
-    <form method="post" asp-action="SaveSinpe" id="cash-form" data-section="@active" data-quick-entry="@ViewBag.QuickEntry"
-          data-save-sinpe="@Url.Action("SaveSinpe")" data-save-provider="@Url.Action("SaveProvider")"
-          data-save-prizes="@Url.Action("SavePrizes")"
-          data-delete="@Url.Action("DeleteMovement")">
-        <input type="hidden" name="shiftDate" value="@date" />
-        <input type="hidden" name="scheduleId" value="@shiftId" />
-        <p id="cash-unsaved" class="alert alert-warning py-2" role="status" hidden>Hay cambios sin guardar.</p>
-        <section id="cash-payments" data-movement-panel="0" hidden="@(active != 0)" class="card card-body mb-4">
-            <section class="mb-4" aria-labelledby="sinpe-heading">
-                <div class="cash-list-header">
-                    <h3 id="sinpe-heading" class="h6 mb-0">SINPE <span class="badge text-bg-primary" id="sinpe-count">@sinpes.Count</span></h3>
-                    <button type="button" class="btn btn-outline-primary btn-sm add-payment">Agregar SINPE</button>
+            <h2>@(group.Key == "sinpe" ? "SINPE" : group.Key == "premios" ? "Premios" : "Proveedores") · @group.Sum(e => e.Amount).ToCRC()</h2>
+            @foreach(var entry in group)
+            {
+                <div class="line">
+                    <span>@entry.Label · <strong>@entry.Amount.ToCRC()</strong></span>
+                    <button class="btn btn-outline-primary" data-kind="@entry.Kind" data-fields="@JsonSerializer.Serialize(entry.Fields)">Ver o corregir</button>
                 </div>
-                <table class="table cash-sinpe-table mb-2">
-                    <thead>
-                        <tr><th scope="col">Cliente</th><th scope="col" class="sinpe-amount">Monto</th>
-                            <th scope="col" class="sinpe-check">Comprobado</th><th scope="col" class="sinpe-actions">Registro</th></tr>
-                    </thead>
-                    <tbody id="sinpe-rows">
-                    @for(var row = 0; row < sinpes.Count; row++)
-                    {
-                        var item = sinpes[row];
-                        var key = item.Id.ToString();
-                        <tr id="sinpe-@key" class="cash-entry is-saved">
-                            <td data-label="Cliente">
-                                <input type="hidden" name="sinpeIds" value="@key" />
-                                <input class="form-control" name="sinpeCustomers" value="@item.CustomerName" aria-label="Cliente SINPE, fila @(row + 1)" />
-                            </td>
-                            <td data-label="Monto"><input class="form-control money-input" name="sinpeAmounts" value="@item.Value.ToString(CultureInfo.InvariantCulture)" aria-label="Monto SINPE, fila @(row + 1)" inputmode="decimal" min="0" type="number" data-money step="0.01" required /></td>
-                            <td class="sinpe-check" data-label="Comprobado"><input class="form-check-input" name="sinpeVerified" value="@key" aria-label="Comprobar SINPE, fila @(row + 1)" type="checkbox" checked="@item.IsVerified" /></td>
-                            <td class="cash-row-actions">
-                                <div class="cash-entry-toolbar">
-                                    <p class="entry-status" role="status">Guardado</p>
-                                        <button type="button" class="btn btn-sm btn-primary save-entry" data-kind="Sinpe" aria-label="Guardar SINPE">Guardar</button>
-                                        <button type="button" class="btn btn-sm btn-outline-danger remove-row" aria-label="Quitar SINPE, fila @(row + 1)">Quitar</button>
-                                </div>
-                            </td>
-                        </tr>
-                    }
-                    </tbody>
-                </table>
-                <div class="cash-list-total"><span>Total SINPE</span><strong id="sinpe-total">@sinpes.Sum(payment => payment.Value).ToCRC()</strong></div>
-            </section>
-        </section>
-        <section id="cash-expenses" data-movement-panel="1" hidden="@(active != 1)" class="card card-body mb-4">
-                <section class="mb-4" aria-labelledby="providers-heading">
-                    <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
-                        <div><h3 id="providers-heading" class="h6 mb-1">Pagos a proveedores</h3>
-
-                        </div>
-                        <button type="button" class="btn btn-sm btn-outline-primary" id="add-provider">Agregar pago a proveedor</button>
-                    </div>
-                    <div class="cash-optional-table"><table class="table align-middle cash-entries">
-
-                        <tbody id="provider-rows">
-                        @foreach(var provider in cash.Providers) { <partial name="_ProviderPayment" model="provider" /> }
-                        </tbody>
-                    </table></div>
-                    <template id="provider-row-template"><partial name="_ProviderPayment" model="new ProviderExpense()" /></template>
-                </section>
-        </section>
-        <section id="cash-prizes" data-movement-panel="2" hidden="@(active != 2)" class="card card-body mb-4">
-                <section aria-labelledby="prizes-heading">
-                    <div class="d-flex flex-wrap justify-content-between gap-2 mb-2">
-                        <div><h3 id="prizes-heading" class="h6 mb-1">Premios pagados</h3>
-                            <p class="text-muted small mb-0">Registre el efectivo pagado por fondo.</p>
-                        </div>
-                        <div class="d-flex gap-2 align-items-start">
-                            <button type="button" class="btn btn-sm btn-outline-primary" id="add-prize">Agregar premio</button>
-                        </div>
-                    </div>
-                    <div class="cash-optional-table"><table class="table align-middle cash-entries">
-
-                        <tbody id="prize-rows">
-                        @foreach(var prize in prizes) { <partial name="_CashPrize" model="prize" /> }
-                        </tbody>
-                    </table></div>
-                    <template id="prize-row-template"><partial name="_CashPrize" model="new CashPrize()" /></template>
-                </section>
-        </section>
+            }
+        }
+    </section>
+    <form class="sheet" id="entry" method="post" asp-action="DeleteMovement" hidden data-start="@ViewBag.Section" data-shift="@shiftId" data-day="@date">
+        <input type="hidden" name="scheduleId" value="@shiftId" />
+        <input type="hidden" name="shiftDate" value="@date" />
+        <h1 tabindex="-1"></h1>
+        <fieldset id="sinpe" data-url="@Url.Action("SaveSinpe")" data-title="Registrar SINPE">
+            <input type="hidden" name="id" />
+            <label>Nombre del cliente<input name="customer" class="form-control" required /></label>
+            <label>Monto recibido<input name="amount" class="form-control" type="number" min="0.01" step="0.01" data-money required /></label>
+            <label><input name="verified" type="checkbox" value="true" /> Ya comprobé el depósito</label>
+        </fieldset>
+        @foreach(var provider in new[] { true, false })
+        {
+            var prefix = provider ? "provider" : "prize";
+            <fieldset id="@(provider ? "proveedores" : "premios")" data-url="@Url.Action(provider ? "SaveProvider" : "SavePrizes")" data-title="@(provider ? "Pagar proveedor" : "Pagar premio")">
+                <input type="hidden" name="@(provider ? "providerIds" : "prizeId")" />
+                <label>@(provider ? "Nombre del proveedor" : "Nombre del cliente (opcional)")
+                    <input name="@(provider ? "providerNames" : "prizeClients")" class="form-control" required="@provider" />
+                </label>
+                <label>Pago con dinero de proveedores<input name="@(prefix)Fund" class="form-control" type="number" data-money min="0" step="0.01" /></label>
+                <details>
+                    <summary>Usar dinero de otro lugar</summary>
+                    <label>De la caja principal<input name="@(prefix)Cash" class="form-control" type="number" data-money min="0" step="0.01" /></label>
+                    <label>De otro lugar<input name="@(prefix)External" class="form-control" type="number" data-money min="0" step="0.01" /></label>
+                    <label>¿De dónde salió el dinero?<input name="@(prefix)References" class="form-control" /></label>
+                </details>
+                <p class="mt-3">Total del pago <strong data-total></strong></p>
+            </fieldset>
+        }
+        <p role="status" class="draft"></p>
+        <p role="alert"></p>
+        <button class="btn btn-primary" type="submit">Guardar</button>
+        <button class="btn btn-light" type="button" id="cancel">Cancelar</button>
+        <button class="btn btn-outline-danger" type="button" id="delete">Borrar este pago</button>
     </form>
-
 </div>
 @section Scripts {
+    <script src="~/js/draft.js" asp-append-version="true"></script>
     <script src="~/js/operations.js" asp-append-version="true"></script>
 }
