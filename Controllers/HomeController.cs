@@ -1,5 +1,4 @@
-﻿using LaLlamaDelBosque.Services;
-using LaLlamaDelBosque.Models;
+﻿using LaLlamaDelBosque.Models;
 using LaLlamaDelBosque.Interfaces;
 using LaLlamaDelBosque.Utils;
 using Microsoft.AspNetCore.Authorization;
@@ -60,7 +59,7 @@ namespace LaLlamaDelBosque.Controllers
 
         private CreditModel GetCredits()
         {
-            var credits = CashCreditStore.ReadCredits();
+            var credits = _repository.Read("Credits", new CreditModel());
             return credits;
         }
 

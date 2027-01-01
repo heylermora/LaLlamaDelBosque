@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LaLlamaDelBosque.Controllers;
 
-[Authorize, CashCreditTransaction]
+[Authorize, CashTransaction]
 public class ScheduleController(TimeProvider timeProvider) : Controller
 {
     private ScheduleModel? schedules;

@@ -1,5 +1,4 @@
-﻿using LaLlamaDelBosque.Services;
-using LaLlamaDelBosque.Models;
+﻿using LaLlamaDelBosque.Models;
 using LaLlamaDelBosque.Interfaces;
 using LaLlamaDelBosque.Utils;
 using Microsoft.AspNetCore.Authorization;
@@ -10,7 +9,7 @@ using System.Globalization;
 
 namespace LaLlamaDelBosque.Controllers
 {
-    [Authorize, CashCreditTransaction]
+    [Authorize]
 
     public class CreditController: Controller
     {
@@ -147,8 +146,6 @@ namespace LaLlamaDelBosque.Controllers
             try
             {
                 var credit = _credits.Credits.First(x => x.Client.Id == int.Parse(id));
-                if(credit.CreditLines.Any(line => line.IsCashLinked))
-                    return Conflict("Esta cuenta contiene rebajos de premios vinculados a un cierre de caja.");
                 _credits.Credits.Remove(credit);
                 SetCredits(_credits);
                 return RedirectToAction(nameof(Index));
@@ -247,9 +244,6 @@ namespace LaLlamaDelBosque.Controllers
                 var credit = _credits.Credits.First(x => x.Client.Id == clientId);
                 var line = credit.CreditLines.First(l => l.Id == int.Parse(collection["CreditLine.Id"]));
 
-                if(line.IsCashLinked)
-                    return Conflict("Edite este rebajo desde el cierre de caja.");
-
                 var previousTotal = credit.CreditSummary.Total;
                 credit.CreditSummary.Total -= line.Amount;
 
@@ -283,8 +277,6 @@ namespace LaLlamaDelBosque.Controllers
             {
                 var credit = _credits.Credits.First(c => c.Client.Id == int.Parse(clientId));
                 var line = credit.CreditLines.First(l => l.Id == int.Parse(lineId));
-                if(line.IsCashLinked)
-                    return Conflict("Edite este rebajo desde el cierre de caja.");
                 credit.CreditSummary.Total -= line.Amount;
                 credit.CreditLines.Remove(line);
                 SetCredits(_credits);
@@ -304,8 +296,6 @@ namespace LaLlamaDelBosque.Controllers
             try
             {
                 var credit = _credits.Credits.First(c => c.Client.Id == int.Parse(Id ?? "0"));
-                if(credit.CreditLines.Any(line => line.IsCashLinked))
-                    return Conflict("Esta cuenta contiene rebajos de premios vinculados a un cierre de caja.");
                 credit.CreditSummary.Total = 0;
                 credit.CreditLines.Clear();
                 SetCredits(_credits);
@@ -341,13 +331,13 @@ namespace LaLlamaDelBosque.Controllers
 
         private CreditModel GetCredits()
         {
-            var credits = CashCreditStore.ReadCredits();
+            var credits = _repository.Read("Credits", new CreditModel());
             return credits;
         }
 
         private void SetCredits(CreditModel credits)
         {
-            CashCreditStore.WriteCredits(credits);
+            _repository.Write("Credits", credits);
         }
 
         private string GetMessage(IList<Credit> credits)

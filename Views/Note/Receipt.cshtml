@@ -44,7 +44,7 @@
         <ul>
             @foreach(var prize in Model.Prizes)
             {
-                <li>@prize.Name · @prize.CashPaid.ToCRC() en efectivo · @prize.DebtOffset.ToCRC() a deuda</li>
+                <li>@prize.Name · @prize.CashPaid.ToCRC() en efectivo</li>
             }
         </ul>
     }

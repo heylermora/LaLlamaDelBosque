@@ -54,7 +54,6 @@ El componente se usa en los campos numéricos de **Caja, SINPE, tarjeta, proveed
 
 - **Registrar un movimiento** muestra la fecha y el turno, los campos de esa operación, una acción de guardado y una lista para confirmar lo registrado.
 - **Hoja de Caja** sigue el orden de la libreta. Los campos siguen ese mismo orden en celular. Los totales automáticos llevan etiqueta propia y «Ver detalle» donde se pueda consultar su origen.
-- **Importes registrados frente a límites** se distinguen por sus etiquetas. El usuario escribe lo pagado y, cuando corresponde, ve el máximo y el saldo restante. Un aviso de recuento tiene un tratamiento visual distinto a un error que impide aplicar un movimiento.
 
 Estas reglas describen la presentación y la interacción. Cada pantalla define qué guarda, qué calcula y cuándo aplica sus reglas de negocio.
 

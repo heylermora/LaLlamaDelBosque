@@ -1,5 +1,4 @@
-﻿using LaLlamaDelBosque.Services;
-using LaLlamaDelBosque.Models;
+﻿using LaLlamaDelBosque.Models;
 using LaLlamaDelBosque.Utils;
 using LaLlamaDelBosque.Interfaces;
 using Microsoft.AspNetCore.Authorization;
@@ -9,7 +8,7 @@ using System.Text.RegularExpressions;
 
 namespace LaLlamaDelBosque.Controllers
 {
-	[Authorize, CashCreditTransaction]
+	[Authorize]
 	public class LotteryController: Controller
 	{
 		private static readonly Regex NumberTokenPattern = new(@"^\d{1,2}$", RegexOptions.Compiled);
@@ -509,7 +508,7 @@ namespace LaLlamaDelBosque.Controllers
 
 		private List<Credit> GetCredits()
 		{
-			var credits = CashCreditStore.ReadCredits();
+			var credits = _repository.Read("Credits", new CreditModel());
 			return credits.Credits.ToList();
 		}
 
@@ -519,7 +518,7 @@ namespace LaLlamaDelBosque.Controllers
 			{
 				Credits = credits
 			};
-			CashCreditStore.WriteCredits(creditModel);
+			_repository.Write("Credits", creditModel);
 		}
 
 		private List<Award> GetAwards()

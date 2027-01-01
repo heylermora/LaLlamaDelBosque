@@ -809,9 +809,6 @@ span.material-icons.star {
 .cash-split { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: .5rem; }
 .cash-split label { font-size: .82rem; }
 .cash-entries td:first-child { min-width: 12rem; }
-.cash-dialog:not([open]) { display: none; }
-.cash-dialog { max-width: min(32rem, calc(100vw - 2rem)); }
-.cash-dialog::backdrop { background: rgb(0 0 0 / 48%); }
 .entry-status { color: #765011; }
 .is-saved .entry-status { color: #176142; }
 @media (max-width: 767px) {
@@ -961,16 +958,6 @@ span.material-icons.star {
 }
 
 .cash-ledger-item summary { font-size: .875rem; color: var(--primary-strong); }
-.cash-ledger-note {
-    padding: .55rem .75rem;
-    border-radius: var(--radius-sm);
-    background: var(--surface-soft);
-    font-size: .875rem;
-}
-.cash-ledger-note > div { display: flex; align-items: center; gap: .35rem; }
-.cash-ledger-note .material-icons { font-size: 1rem; }
-.cash-ledger-note.is-match .material-icons { color: var(--success); }
-.cash-ledger-note-detail { display: block; margin-inline-start: 1.35rem; }
 
 @media (max-width: 767.98px) {
     .cash-ledger { grid-template-columns: 1fr; gap: 0; }

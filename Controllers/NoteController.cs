@@ -6,11 +6,10 @@ using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.Mvc.Filters;
 using System.Globalization;
 using System.Security.Cryptography;
-using System.Text.Json;
 
 namespace LaLlamaDelBosque.Controllers
 {
-    [Authorize, CashCreditTransaction]
+    [Authorize, CashTransaction]
     public class NoteController: Controller
     {
         private CashRegisterModel _cashRegister = null!;
@@ -81,40 +80,27 @@ namespace LaLlamaDelBosque.Controllers
 
             var date = shiftDate.Date;
             var schedule = DaySchedules(date).First(item => item.Id == scheduleId);
-            var credits = CashCreditStore.ReadCredits(_cashRegister);
             ViewBag.ShiftDate = DayKey(date);
             ViewBag.PendingWorkerName = schedule.Name;
             ViewBag.PendingExit = _cashRegister.PendingShiftExits.TryGetValue(schedule.Id, out var exit) ? exit : (DateTime?)null;
-            ViewBag.Revision = Revision(date, null);
             ViewBag.ActiveSection = section switch { "salidas" or "proveedores" => 1, "premios" => 2, _ => 0 };
             ViewBag.QuickEntry = section switch { "sinpe" => "sinpe", "proveedores" => "provider", "premios" => "prize", _ => "" };
             ViewBag.CashClose = RecordedMovements(date);
-            var reserved = GetOffsets(_cashRegister.ShiftPrizes.Where(pair => pair.Key != schedule.Id)
-                .SelectMany(pair => pair.Value).ToList());
-            ViewBag.CreditAccounts = credits.Credits.Select(credit => new PrizeCreditOption(credit.Client.Id, credit.Client.Name,
-                Math.Round(Math.Max(0, credit.CreditSummary.Total), 2),
-                Math.Round(Math.Max(0, credit.CreditSummary.Total - reserved.GetValueOrDefault(credit.Client.Id)), 2)))
-                .OrderBy(account => account.Name).ToList();
-            ViewBag.SinpeReserved = GetOffsets(_cashRegister.ShiftPrizes.Values.SelectMany(prizes => prizes).ToList());
-            ViewBag.AwardOptions = PrizeOptions(date).ToList();
-            ViewBag.OtherPrizePayments = OtherPrizePayments();
             return View("Movements", PaymentsFor(date, null).OrderBy(note => note.Id).ToList());
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public IActionResult SaveCard(DateTime shiftDate, int? scheduleId, string revision, string? cardTotal, bool verified)
+        public IActionResult SaveCard(DateTime shiftDate, int? scheduleId, string? cardTotal, bool verified)
         {
             var date = shiftDate.Date;
             if(!ModelState.IsValid || !OpenShift(date, scheduleId, requireExit: false))
                 return Conflict("Abra los movimientos de un turno activo.");
-            if(revision != Revision(date, null))
-                return StaleCash();
             if(!TryMoney(cardTotal, out var total))
                 return BadRequest("Ingrese un total de tarjeta válido.");
 
             RecordCard(date, total, verified);
             SaveCash();
-            return Json(new { revision = Revision(date, null) });
+            return Json(new { success = true });
         }
 
         private void RecordCard(DateTime date, double total, bool? verified)
@@ -137,17 +123,14 @@ namespace LaLlamaDelBosque.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public IActionResult SavePrizes(DateTime shiftDate, int? scheduleId, string revision, Guid? prizeId, IFormCollection form)
+        public IActionResult SavePrizes(DateTime shiftDate, int? scheduleId, Guid? prizeId, IFormCollection form)
         {
             var date = shiftDate.Date;
             if(!ModelState.IsValid || !OpenShift(date, scheduleId, requireExit: false))
                 return Conflict("Abra los movimientos de un turno activo.");
-            if(revision != Revision(date, null))
-                return StaleCash();
 
             var draft = new CashRegisterClose { ShiftDate = date };
-            var credits = CashCreditStore.ReadCredits(_cashRegister);
-            if(!ReadPrizes(form, draft, credits) || draft.Prizes!.Count != 1)
+            if(!ReadPrizes(form, draft) || draft.Prizes!.Count != 1)
                 return BadRequest("Revise los importes, el cliente y la referencia de los fondos usados.");
             var saved = (_cashRegister.ShiftPrizes.GetValueOrDefault(_scheduleId!.Value) ?? []).ToList();
             var index = prizeId.HasValue ? saved.FindIndex(prize => prize.Id == prizeId) : -1;
@@ -162,23 +145,17 @@ namespace LaLlamaDelBosque.Controllers
                 saved.Add(payment);
             draft.Prizes = saved;
 
-            var error = ValidatePrizes(draft, credits);
-            if(error is not null)
-                return BadRequest(error);
-
             _cashRegister.ShiftPrizes[_scheduleId!.Value] = draft.Prizes!;
             SaveCash();
-            return Json(new { id = payment.Id, revision = Revision(date, null) });
+            return Json(new { id = payment.Id });
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public IActionResult DeleteMovement(DateTime shiftDate, int? scheduleId, string revision, int? sinpeId, Guid? providerId, Guid? prizeId)
+        public IActionResult DeleteMovement(DateTime shiftDate, int? scheduleId, int? sinpeId, Guid? providerId, Guid? prizeId)
         {
             var date = shiftDate.Date;
             if(!ModelState.IsValid || !OpenShift(date, scheduleId, requireExit: false))
                 return Conflict("Abra los movimientos de un turno activo.");
-            if(revision != Revision(date, null))
-                return StaleCash();
             if(new[] { sinpeId.HasValue, providerId.HasValue, prizeId.HasValue }.Count(selected => selected) != 1)
                 return BadRequest("Seleccione un movimiento.");
 
@@ -187,8 +164,6 @@ namespace LaLlamaDelBosque.Controllers
                 var note = PaymentsFor(date, null).FirstOrDefault(item => item.Id == sinpeId && item.PaymentMethod == NotePaymentMethod.SINPE);
                 if(note is null)
                     return NotFound();
-                if(note.CreditClientId.HasValue)
-                    return Conflict("Este SINPE ya tiene un abono en Créditos.");
                 Notes.Remove(note);
             }
             else if(providerId.HasValue && ProvidersFor().RemoveAll(payment => payment.Id == providerId) != 1)
@@ -198,7 +173,7 @@ namespace LaLlamaDelBosque.Controllers
                 return NotFound();
 
             SaveCash();
-            return Json(new { revision = Revision(date, null) });
+            return Json(new { success = true });
         }
 
         [HttpGet]
@@ -211,33 +186,20 @@ namespace LaLlamaDelBosque.Controllers
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public IActionResult SaveSinpe(DateTime shiftDate, int? scheduleId, string revision, int? id, string? customer,
-            string? amount, bool verified, int? creditClientId)
+        public IActionResult SaveSinpe(DateTime shiftDate, int? scheduleId, int? id, string? customer,
+            string? amount, bool verified)
         {
             if(!ModelState.IsValid || shiftDate == default || !TryMoney(amount, out var value) || value <= 0)
                 return BadRequest("Ingrese un monto válido mayor que cero.");
             var date = shiftDate.Date;
             if(!OpenShift(date, scheduleId, requireExit: false))
                 return Conflict("Abra los movimientos de un turno activo.");
-            if(revision != Revision(date, null))
-                return StaleCash();
             customer = customer?.Trim() ?? "";
             var note = id.HasValue ? PaymentsFor(date, null).FirstOrDefault(item => item.Id == id && item.PaymentMethod == NotePaymentMethod.SINPE) : null;
             if(id.HasValue && note is null)
                 return NotFound();
-            if(note?.CreditClientId.HasValue == true)
-                return Conflict("Este SINPE ya tiene un abono en Créditos.");
             if(customer.Length == 0 && string.IsNullOrWhiteSpace(note?.Title))
                 return BadRequest("Indique el nombre del cliente.");
-
-            var credits = CashCreditStore.ReadCredits(_cashRegister);
-            var account = creditClientId.HasValue ? credits.Credits.FirstOrDefault(item => item.Client.Id == creditClientId) : null;
-            if(creditClientId.HasValue)
-            {
-                var reserved = GetOffsets(_cashRegister.ShiftPrizes.Values.SelectMany(prizes => prizes).ToList());
-                if(account is null || !verified || value > Math.Round(account.CreditSummary.Total - reserved.GetValueOrDefault(creditClientId.Value), 2))
-                    return BadRequest("Para abonar el SINPE, compruebe el pago y use un monto dentro del saldo disponible después de rebajos ya registrados.");
-            }
 
             if(note is null)
             {
@@ -246,38 +208,21 @@ namespace LaLlamaDelBosque.Controllers
                 Notes.Add(note);
             }
 
-            note.CustomerName = account?.Client.Name ?? customer;
+            note.CustomerName = customer;
             note.Value = value;
             note.IsVerified = verified;
-            note.CreditClientId = account?.Client.Id;
-            if(account is not null)
-            {
-                account.CreditLines.Add(new CreditLine
-                {
-                    Id = account.CreditLines.Select(line => line.Id).DefaultIfEmpty().Max() + 1,
-                    CreatedDate = _timeProvider.GetLocalNow().DateTime, Amount = -value,
-                    Description = "Abono SINPE de Caja",
-                    CashNoteId = note.Id
-                });
-                account.CreditSummary.Total = Math.Round(account.CreditSummary.Total - value, 2);
-                account.CreditSummary.CalculateStatus(account.Client.Limit);
-                _cashRegister.Credits = credits;
-            }
             SaveCash();
-            return Json(new { id = note.Id, revision = Revision(date, null), note.CustomerName,
-                credited = account is not null, accountBalance = account?.CreditSummary.Total });
+            return Json(new { id = note.Id, note.CustomerName });
         }
 
         [HttpPost, ValidateAntiForgeryToken]
-        public IActionResult SaveProvider(DateTime shiftDate, int? scheduleId, string revision, IFormCollection form)
+        public IActionResult SaveProvider(DateTime shiftDate, int? scheduleId, IFormCollection form)
         {
             if(!ModelState.IsValid || shiftDate == default)
                 return BadRequest("Seleccione una fecha válida.");
             var date = shiftDate.Date;
             if(!OpenShift(date, scheduleId, requireExit: false))
                 return Conflict("Abra los movimientos de un turno activo.");
-            if(revision != Revision(date, null))
-                return StaleCash();
             var rows = ReadProviders(form, out var valid);
             if(!valid || rows.Count != 1)
                 return BadRequest("Indique el proveedor y un monto por fondo. Agregue una referencia si usó un fondo externo.");
@@ -295,7 +240,7 @@ namespace LaLlamaDelBosque.Controllers
             saved.Add(provider);
             _cashRegister.ShiftProviders[_scheduleId!.Value] = saved;
             SaveCash();
-            return Json(new { id = provider.Id, revision = Revision(date, null) });
+            return Json(new { id = provider.Id });
         }
 
         [HttpGet]
@@ -331,10 +276,7 @@ namespace LaLlamaDelBosque.Controllers
             var scheduleId = FormScheduleId(collection);
             if(closeId.HasValue || !OpenShift(date, scheduleId))
                 return Conflict("El cierre solo se puede guardar desde un turno pendiente.");
-            if(collection["revision"] != Revision(date, closeId))
-                return StaleCash();
             TryPendingShift(date, scheduleId!.Value, out var schedule, out var exit);
-            var credits = CashCreditStore.ReadCredits(_cashRegister);
             var close = RecordedMovements(date);
             close.Id = _cashRegister.CashClosings.Select(saved => saved.Id).DefaultIfEmpty().Max() + 1;
             close.ScheduleId = scheduleId;
@@ -347,15 +289,12 @@ namespace LaLlamaDelBosque.Controllers
             var card = collection["cardTotal"].ToString();
             double cardTotal = 0;
             var amountsValid = ReadCountAmounts(collection, close) && (card.Length == 0 || TryMoney(card, out cardTotal));
-            var error = !amountsValid ? "Revise los importes e indique cuánto efectivo contó."
-                : ValidatePrizes(close, credits);
+            var error = !amountsValid ? "Revise los importes e indique cuánto efectivo contó." : null;
             if(error is not null)
                 return ShowClosing(date, close, error, collection);
 
             if(collection.ContainsKey("cardTotal"))
                 RecordCard(date, cardTotal, verified: null);
-            ApplyPrizeOffsets(credits, close);
-            close.AccountsReceivable = Outstanding(credits);
             foreach(var note in PaymentsFor(date, null))
                 note.CashCloseId = close.Id;
 
@@ -385,28 +324,13 @@ namespace LaLlamaDelBosque.Controllers
                 .Select(item => ShiftStore.WorkerId(item, workers)).ToHashSet();
             ViewBag.Collaborators = workers.Where(worker => worker.IsActive && openWorkers.Contains(worker.Id) && worker.Id != activeWorker)
                 .OrderBy(worker => worker.Name).ToList();
-            var starts = ShiftStore.Read().Schedules.ToDictionary(shift => shift.Id, shift => shift.CreatedDate);
-            ViewBag.PreviousFinalCash = _cashRegister.CashClosings
-                .Select(close => new
-                {
-                    Close = close,
-                    Start = close.ScheduleId is int id && starts.TryGetValue(id, out var start)
-                        ? start : close.ActualExit ?? close.ShiftDate.Date.AddDays(1).AddTicks(-1)
-                })
-                .Where(previous => previous.Start < schedule!.CreatedDate)
-                .OrderByDescending(previous => previous.Start)
-                .ThenByDescending(previous => previous.Close.ClosedAt)
-                .Select(previous => (double?)previous.Close.FinalCash)
-                .FirstOrDefault();
             ViewBag.PendingExit = exit;
             ViewBag.PendingWorkerName = schedule!.Name;
             ViewBag.Payments = PaymentsFor(date, null);
-            ViewBag.Revision = Revision(date, null);
             ViewBag.Error = error;
             ViewBag.SubmittedForm = submitted;
             var model = attempted ?? RecordedMovements(date);
             model.DailyLotterySales = LotterySalesFor(date);
-            model.AccountsReceivable = Outstanding(CashCreditStore.ReadCredits(_cashRegister));
             return View(nameof(Index), model);
         }
 
@@ -504,21 +428,6 @@ namespace LaLlamaDelBosque.Controllers
         private CashRegisterClose? FindClose(DateTime date, int? closeId) =>
             _cashRegister.CashClosings.FirstOrDefault(close => close.Id == closeId && close.ShiftDate.Date == date);
 
-        private string Revision(DateTime date, int? closeId) =>
-            Convert.ToHexString(SHA256.HashData(JsonSerializer.SerializeToUtf8Bytes(new
-            {
-                Payments = PaymentsFor(date, closeId),
-                Providers = closeId.HasValue ? null : ProvidersFor(),
-                Schedule = _scheduleId,
-                Prizes = _scheduleId.HasValue ? _cashRegister.ShiftPrizes.GetValueOrDefault(_scheduleId.Value) : null,
-                Close = FindClose(date, closeId),
-                AvailableAwards = PrizeOptions(date),
-                PendingExit = _scheduleId.HasValue ? _cashRegister.PendingShiftExits.GetValueOrDefault(_scheduleId.Value) : (DateTime?)null
-            })));
-
-        private IActionResult StaleCash() =>
-            Conflict("La caja cambió desde que abrió esta página. Vuelva a abrir el día antes de guardar para conservar los movimientos registrados.");
-
         private static bool TryGetContext(IFormCollection form, out DateTime date, out int? closeId)
         {
             closeId = null;
@@ -546,6 +455,7 @@ namespace LaLlamaDelBosque.Controllers
 
             close.InitialCash = Amount("initialCash");
             close.FinalCash = Amount("finalCash");
+            close.AccountsReceivable = Amount("accountsReceivable");
             close.CountedCash = Amount("countedCash");
             close.CashRemoved = Math.Max(0, Math.Round(close.CountedCash.Value - close.FinalCash, 2));
             close.ProviderInitialCash = Amount("providerInitialCash");
@@ -597,104 +507,30 @@ namespace LaLlamaDelBosque.Controllers
                 validFund && validExternal && validCash);
         }
 
-        private static bool ReadPrizes(IFormCollection form, CashRegisterClose close, CreditModel credits)
+        private static bool ReadPrizes(IFormCollection form, CashRegisterClose close)
         {
             var paid = form["prizeCash"];
             var funds = form["prizeFund"];
             var external = form["prizeExternal"];
             var references = form["prizeReferences"];
-            var offsets = form["prizeOffsets"];
             var clients = form["prizeClients"];
-            var awards = form["prizeAwards"];
-            var valid = paid.Count == offsets.Count && paid.Count == clients.Count && paid.Count == awards.Count && paid.Count == funds.Count && paid.Count == external.Count && paid.Count == references.Count;
+            var valid = paid.Count == clients.Count && paid.Count == funds.Count && paid.Count == external.Count && paid.Count == references.Count;
             close.Prizes = new List<CashPrize>();
             for(var i = 0; i < paid.Count; i++)
             {
                 var amounts = ReadSplit(funds, external, paid, i);
                 var reference = i < references.Count ? references[i]?.Trim() ?? "" : "";
-                var rawOffset = i < offsets.Count ? offsets[i] : null;
-                double offset = 0;
-                var offsetValid = string.IsNullOrWhiteSpace(rawOffset) || TryMoney(rawOffset, out offset);
                 var choice = i < clients.Count ? clients[i] ?? "" : "";
-                var awardKey = i < awards.Count && !string.IsNullOrEmpty(awards[i]) ? awards[i] : null;
-                var account = int.TryParse(choice, out var id)
-                    ? credits.Credits.FirstOrDefault(credit => credit.Client.Id == id) : null;
-                var clientId = account?.Client.Id;
-                valid &= amounts.Valid && offsetValid && amounts.Total + offset > 0 && (amounts.External == 0 || reference.Length > 0)
-                    && (choice.Length == 0 || account is not null)
-                    && (offset == 0 || account is not null);
+                valid &= amounts.Valid && amounts.Total > 0 && (amounts.External == 0 || reference.Length > 0);
                 close.Prizes.Add(new CashPrize
                 {
-                    AwardKey = awardKey, Name = account?.Client.Name ?? "",
+                    Name = choice.Trim(),
                     CashPaid = amounts.Total, ProviderFundAmount = amounts.Fund, ExternalAmount = amounts.External,
-                    ExternalReference = reference, ClientId = clientId, DebtOffset = offset
+                    ExternalReference = reference
                 });
             }
             close.PrizePayments = Math.Round(close.Prizes.Sum(prize => prize.CashPaid), 2);
             return valid;
-        }
-
-        private static IEnumerable<CashAwardOption> PrizeOptions(DateTime date) =>
-            CashAwardLinks.ReadAwards().Awards.Where(award => award.Date.Date <= date.Date)
-                .OrderByDescending(award => award.Date)
-                .SelectMany(award => award.AwardLines.OrderBy(line => line.Order)
-                    .Select(line => new CashAwardOption(CashAwardLinks.Key(award.Id, line.Order), award.Date, line.Description, line.Number, line.Award, line.MatchCount)))
-                .DistinctBy(option => option.Key);
-
-        private Dictionary<string, double> OtherPrizePayments() =>
-            _cashRegister.CashClosings.SelectMany(close => close.Prizes ?? [])
-                .Concat(_cashRegister.ShiftPrizes.Where(pair => pair.Key != _scheduleId).SelectMany(pair => pair.Value))
-                .Where(prize => prize.AwardKey is not null)
-                .GroupBy(prize => prize.AwardKey!)
-                .ToDictionary(group => group.Key, group => Math.Round(group.Sum(prize => prize.CashPaid + prize.DebtOffset), 2));
-
-        private string? ValidatePrizes(CashRegisterClose close, CreditModel credits)
-        {
-            var limits = PrizeOptions(close.ShiftDate).ToDictionary(option => option.Key, option => option.Total);
-            var used = OtherPrizePayments();
-            foreach(var group in (close.Prizes ?? []).GroupBy(prize => prize.AwardKey))
-            {
-                if(group.Key is null || !limits.TryGetValue(group.Key, out var total))
-                    return "Seleccione un resultado disponible para cada premio.";
-                if(Math.Round(group.Sum(prize => prize.CashPaid + prize.DebtOffset), 2) > Math.Round(total - used.GetValueOrDefault(group.Key), 2))
-                    return "El efectivo más el rebajo supera el saldo disponible del premio.";
-            }
-
-            var debtReserved = GetOffsets(_cashRegister.ShiftPrizes.Where(pair => pair.Key != _scheduleId)
-                .SelectMany(pair => pair.Value).ToList());
-            return GetOffsets(close.Prizes).All(offset => credits.Credits.Any(credit => credit.Client.Id == offset.Key
-                && offset.Value <= Math.Round(credit.CreditSummary.Total - debtReserved.GetValueOrDefault(offset.Key), 2)))
-                ? null : "El rebajo supera el saldo disponible de una cuenta. Revise los premios registrados.";
-        }
-
-        private static Dictionary<int, double> GetOffsets(List<CashPrize>? prizes) =>
-            (prizes ?? []).Where(prize => prize.ClientId.HasValue && prize.DebtOffset > 0)
-                .GroupBy(prize => prize.ClientId!.Value)
-                .ToDictionary(group => group.Key, group => Math.Round(group.Sum(prize => prize.DebtOffset), 2));
-
-        private static double Outstanding(CreditModel credits) =>
-            Math.Round(credits.Credits.Sum(credit => Math.Max(0, credit.CreditSummary.Total)), 2);
-
-        private void ApplyPrizeOffsets(CreditModel credits, CashRegisterClose close)
-        {
-            var offsets = GetOffsets(close.Prizes);
-            if(offsets.Count == 0)
-                return;
-
-            foreach(var credit in credits.Credits.Where(account => offsets.ContainsKey(account.Client.Id)))
-            {
-                var amount = offsets[credit.Client.Id];
-                credit.CreditLines.Add(new CreditLine
-                {
-                    Id = credit.CreditLines.Select(line => line.Id).DefaultIfEmpty().Max() + 1,
-                    CreatedDate = close.ShiftDate,
-                    Description = $"Rebajo de premio · cierre #{close.Id}",
-                    Amount = -amount, CashCloseId = close.Id
-                });
-                credit.CreditSummary.Total = Math.Round(credit.CreditSummary.Total - amount, 2);
-                credit.CreditSummary.CalculateStatus(credit.Client.Limit);
-            }
-            _cashRegister.Credits = credits;
         }
 
         private static bool TryMoney(string? value, out double amount)

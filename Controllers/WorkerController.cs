@@ -6,7 +6,7 @@ using Microsoft.AspNetCore.Mvc;
 
 namespace LaLlamaDelBosque.Controllers;
 
-[Authorize, CashCreditTransaction]
+[Authorize, CashTransaction]
 public class WorkerController : Controller
 {
     public IActionResult Index() => View(WorkerCatalog.Read().Workers.OrderBy(worker => worker.Name).ToList());

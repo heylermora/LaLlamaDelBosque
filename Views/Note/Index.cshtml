@@ -13,8 +13,6 @@
     var prizes = Model.Prizes ?? [];
     var workers = (List<Worker>)ViewBag.Collaborators;
     var submitted = ViewBag.SubmittedForm as Microsoft.AspNetCore.Http.IFormCollection;
-    var previousFinal = ViewBag.PreviousFinalCash as double?;
-    var fundOut = Model.Providers.Sum(payment => payment.FromProviderFund) + prizes.Sum(prize => prize.FromProviderFund);
 
     string? Entered(string name, double? fallback = null) => submitted is null
         ? fallback?.ToString(CultureInfo.InvariantCulture) : submitted[name].ToString();
@@ -56,12 +54,9 @@
         </details>
     }
 
-    <form asp-action="SaveCashClose" method="post" id="close-count-form" class="card card-body mb-4"
-          data-previous-final="@previousFinal?.ToString(CultureInfo.InvariantCulture)"
-          data-fund-out="@fundOut.ToString(CultureInfo.InvariantCulture)">
+    <form asp-action="SaveCashClose" method="post" id="close-count-form" class="card card-body mb-4">
         <input type="hidden" name="shiftDate" value="@date" />
         <input type="hidden" name="scheduleId" value="@shiftId" />
-        <input type="hidden" name="revision" value="@ViewBag.Revision" />
 
         @if(pending > 0)
         {
@@ -73,11 +68,7 @@
                 <div class="cash-ledger-item">
                     <label for="initialCash" class="form-label">Caja inicial</label>
                     <input id="initialCash" name="initialCash" class="form-control" type="number" data-money min="0" step="0.01"
-                           value="@Entered("initialCash")" aria-describedby="initial-cash-note" />
-                    <div id="initial-cash-note" class="cash-ledger-note mt-2" role="status" hidden>
-                        <div><span class="material-icons" aria-hidden="true"></span><strong></strong></div>
-                        <span class="cash-ledger-note-detail"></span>
-                    </div>
+                           value="@Entered("initialCash")" />
                 </div>
                 <div class="cash-ledger-item">
                     <label for="countedCash" class="form-label">Efectivo</label>
@@ -129,7 +120,6 @@
                                 {
                                     <li>
                                         @(string.IsNullOrEmpty(prize.Name) ? "Premio" : prize.Name) · @prize.CashPaid.ToCRC() en efectivo
-                                        @if(prize.DebtOffset > 0) { <span> · @prize.DebtOffset.ToCRC() a la deuda</span> }
                                         <ul>
                                             @if(prize.FromProviderFund > 0) { <li>Fondo de proveedores · @prize.FromProviderFund.ToCRC()</li> }
                                             @if(prize.FromMainCash > 0) { <li>Caja principal · @prize.FromMainCash.ToCRC()</li> }
@@ -138,7 +128,6 @@
                                     </li>
                                 }
                             </ul>
-                            <p class="small mb-0">Total de rebajos al cerrar: @prizes.Sum(prize => prize.DebtOffset).ToCRC()</p>
                         }
                     </details>
                 </div>
@@ -174,12 +163,11 @@
                 <div class="cash-ledger-item">
                     <label for="providerFinalCash" class="form-label">Proveedores final</label>
                     <input id="providerFinalCash" name="providerFinalCash" class="form-control" type="number" data-money min="0" step="0.01"
-                           value="@Entered("providerFinalCash")" aria-describedby="provider-fund-note" />
-                    <p id="provider-fund-note" class="form-text mb-0" role="status" hidden></p>
+                           value="@Entered("providerFinalCash")" />
                 </div>
                 <div class="cash-ledger-item">
-                    <div class="cash-ledger-total"><span>Cuentas por cobrar</span><strong>@Model.AccountsReceivable.ToCRC()</strong></div>
-                    <small class="form-text">Saldo pendiente de créditos al consultar.</small>
+                    <label for="accountsReceivable" class="form-label">Cuentas por cobrar</label>
+                    <input id="accountsReceivable" name="accountsReceivable" class="form-control" type="number" data-money min="0" step="0.01" value="@Entered("accountsReceivable")" />
                 </div>
             </div>
         </div>

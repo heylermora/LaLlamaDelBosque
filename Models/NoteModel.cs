@@ -15,7 +15,6 @@ namespace LaLlamaDelBosque.Models
         public Dictionary<string, List<ProviderExpense>> PendingProviders { get; set; } = new();
         public Dictionary<int, List<ProviderExpense>> ShiftProviders { get; set; } = new();
         public Dictionary<int, List<CashPrize>> ShiftPrizes { get; set; } = new();
-        public CreditModel? Credits { get; set; }
         public List<CashRegisterClose> CashClosings { get; set; } = new List<CashRegisterClose>();
     }
 
@@ -48,10 +47,9 @@ namespace LaLlamaDelBosque.Models
         public double ProviderPaidExternally => Math.Round(Providers.Sum(p => p.FromExternal), 2);
         public double ExpectedCash => Math.Round(InitialCash + CashReceived - (Prizes?.Sum(prize => prize.FromMainCash) ?? PrizePayments) - BankDeposit - ProviderPaidFromCash, 2);
         public double Difference => Math.Round((CountedCash ?? FinalCash) - ExpectedCash, 2);
-        public double AllocationDifference => Math.Round((CountedCash ?? FinalCash) - FinalCash - CashRemoved, 2);
         public double ExpectedProviderCash => Math.Round(ProviderInitialCash - Providers.Sum(p => p.FromProviderFund) - (Prizes?.Sum(prize => prize.FromProviderFund) ?? 0), 2);
         public double ProviderDifference => Math.Round(ProviderFinalCash - ExpectedProviderCash, 2);
-        public bool IsBalanced => Math.Abs(Difference) < 0.01 && Math.Abs(ProviderDifference) < 0.01 && Math.Abs(AllocationDifference) < 0.01;
+        public bool IsBalanced => Math.Abs(Difference) < 0.01 && Math.Abs(ProviderDifference) < 0.01;
     }
 
     public enum ProviderSource
@@ -61,12 +59,10 @@ namespace LaLlamaDelBosque.Models
         External
     }
 
-    public record PrizeCreditOption(int Id, string Name, double Balance, double AvailableForClose);
 
     public class CashPrize
     {
         public Guid? Id { get; set; }
-        public string? AwardKey { get; set; }
         public string Name { get; set; } = "";
         public double CashPaid { get; set; }
         public double? ProviderFundAmount { get; set; }
@@ -74,8 +70,6 @@ namespace LaLlamaDelBosque.Models
         public string ExternalReference { get; set; } = "";
         public double FromProviderFund => ProviderFundAmount ?? 0;
         public double FromMainCash => ProviderFundAmount.HasValue ? Math.Round(CashPaid - ProviderFundAmount.Value - ExternalAmount, 2) : CashPaid;
-        public int? ClientId { get; set; }
-        public double DebtOffset { get; set; }
     }
 
     public class ProviderExpense
@@ -105,7 +99,6 @@ namespace LaLlamaDelBosque.Models
         public int? CashCloseId { get; set; }
         public int? ScheduleId { get; set; }
         public string CustomerName { get; set; } = "";
-        public int? CreditClientId { get; set; }
 
         [Required(ErrorMessage = "El campo es requerido")]
         [StringLength(50, ErrorMessage = "La longitud del título debe estar entre {2} y {1}.", MinimumLength = 2)]
