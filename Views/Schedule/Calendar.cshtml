@@ -16,11 +16,7 @@
     <section id="shift-calendar" class="card card-body mb-4" aria-label="Calendario mensual">
         <div class="d-flex justify-content-between align-items-center mb-3">
             <a class="btn btn-outline-secondary" asp-action="Calendar" asp-route-shiftDate="@month.AddMonths(-1).ToString("yyyy-MM-dd")" aria-label="Mes anterior">‹</a>
-            <div class="d-flex align-items-center gap-2">
-                <h1 class="h4 mb-0 text-capitalize">@month.ToString("MMMM yyyy", culture)</h1>
-                <button type="button" class="schedule-help" aria-label="Abrir guía de turnos y caja"
-                        data-bs-toggle="modal" data-bs-target="#shift-guide" aria-haspopup="dialog">?</button>
-            </div>
+            <h1 class="h4 mb-0 text-capitalize">@month.ToString("MMMM yyyy", culture)</h1>
             <a class="btn btn-outline-secondary" asp-action="Calendar" asp-route-shiftDate="@month.AddMonths(1).ToString("yyyy-MM-dd")" aria-label="Mes siguiente">›</a>
         </div>
         <form asp-action="Copy" method="post" id="calendar-copy-form" class="alert alert-info" hidden>

@@ -1063,7 +1063,7 @@ span.material-icons.star {
     #shift-calendar .shift-calendar-event { text-align: center; }
 }
 
-.schedule-help, .shift-guide-steps li::before {
+.shift-guide-steps li::before {
     display: inline-grid;
     place-items: center;
     border-radius: 50%;
@@ -1071,8 +1071,8 @@ span.material-icons.star {
     background: var(--layout);
     font-weight: 700;
 }
-.schedule-help { width: 40px; height: 40px; border: 1px solid var(--border-color); font-size: 1.25rem; }
-.schedule-help:hover { background: var(--primary); color: white; }
+.schedule-help { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; color: var(--primary-strong); background: transparent; }
+.schedule-help:hover { background: var(--layout); }
 .shift-guide-steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
 .shift-guide-steps li { position: relative; padding-left: 3rem; counter-increment: step; line-height: 1.55; }
 .shift-guide-steps li + li { margin-top: 1.25rem; }
