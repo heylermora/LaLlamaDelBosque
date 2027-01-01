@@ -1062,3 +1062,19 @@ span.material-icons.star {
     #shift-calendar .calendar-day.outside { opacity: .65; }
     #shift-calendar .shift-calendar-event { text-align: center; }
 }
+
+.schedule-help, .shift-guide-steps li::before {
+    display: inline-grid;
+    place-items: center;
+    border-radius: 50%;
+    color: var(--primary-strong);
+    background: var(--layout);
+    font-weight: 700;
+}
+.schedule-help { width: 40px; height: 40px; border: 1px solid var(--border-color); font-size: 1.25rem; }
+.schedule-help:hover { background: var(--primary); color: white; }
+.shift-guide-steps { margin: 0; padding: 0; list-style: none; counter-reset: step; }
+.shift-guide-steps li { position: relative; padding-left: 3rem; counter-increment: step; line-height: 1.55; }
+.shift-guide-steps li + li { margin-top: 1.25rem; }
+.shift-guide-steps li::before { content: counter(step); position: absolute; left: 0; width: 2.2rem; height: 2.2rem; }
+.shift-guide-steps h3 { font-size: 1.12rem; margin-bottom: .3rem; }

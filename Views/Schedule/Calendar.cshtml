@@ -16,7 +16,11 @@
     <section id="shift-calendar" class="card card-body mb-4" aria-label="Calendario mensual">
         <div class="d-flex justify-content-between align-items-center mb-3">
             <a class="btn btn-outline-secondary" asp-action="Calendar" asp-route-shiftDate="@month.AddMonths(-1).ToString("yyyy-MM-dd")" aria-label="Mes anterior">‹</a>
-            <h1 class="h4 mb-0 text-capitalize">@month.ToString("MMMM yyyy", culture)</h1>
+            <div class="d-flex align-items-center gap-2">
+                <h1 class="h4 mb-0 text-capitalize">@month.ToString("MMMM yyyy", culture)</h1>
+                <button type="button" class="schedule-help" aria-label="Abrir guía de turnos y caja"
+                        data-bs-toggle="modal" data-bs-target="#shift-guide" aria-haspopup="dialog">?</button>
+            </div>
             <a class="btn btn-outline-secondary" asp-action="Calendar" asp-route-shiftDate="@month.AddMonths(1).ToString("yyyy-MM-dd")" aria-label="Mes siguiente">›</a>
         </div>
         <form asp-action="Copy" method="post" id="calendar-copy-form" class="alert alert-info" hidden>
@@ -67,6 +71,40 @@
         </div>
     </section>
 
+</div>
+
+<div class="modal fade" id="shift-guide" tabindex="-1" aria-labelledby="shift-guide-title" aria-hidden="true">
+    <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h2 id="shift-guide-title" class="modal-title h5">Del calendario al cierre de caja</h2>
+                <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Cerrar guía"></button>
+            </div>
+            <div class="modal-body">
+                <ol class="shift-guide-steps">
+                    <li>
+                        <h3>Programá el horario</h3>
+                        Tocá el <strong>+</strong> del día, elegí al colaborador, indicá la entrada y la salida y tocá <strong>Guardar horario</strong>.
+                    </li>
+                    <li>
+                        <h3>Buscá tu turno</h3>
+                        En el calendario, tocá tu nombre o el número del día. Revisá que el nombre y las horas sean los tuyos.
+                    </li>
+                    <li>
+                        <h3>Registrá los movimientos</h3>
+                        Elegí <strong>Registrar SINPE</strong>, <strong>Pagar proveedor</strong> o <strong>Pagar premio</strong>. Completá los datos y tocá <strong>Guardar</strong> en cada movimiento.
+                    </li>
+                    <li>
+                        <h3>Cerrá la caja</h3>
+                        Tocá <strong>Ir al cierre de caja</strong>, confirmá la hora de salida y continuá. Si estás en Turnos, usá <strong>Pasar a Caja</strong>. Revisá los montos y tocá <strong>Guardar cierre</strong> para finalizar el turno.
+                    </li>
+                </ol>
+            </div>
+            <div class="modal-footer">
+                <button type="button" class="btn btn-primary" data-bs-dismiss="modal">Entendido</button>
+            </div>
+        </div>
+    </div>
 </div>
 
 @section Scripts { <script src="~/js/shift-calendar.js" asp-append-version="true"></script> }
