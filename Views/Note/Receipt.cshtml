@@ -4,20 +4,25 @@
     ViewData["Title"] = $"Cierre #{Model.Id}";
     var payments = (List<Note>)ViewBag.Payments;
 }
-<div class="container py-3">
-    <a asp-controller="Schedule" asp-action="Summary" asp-route-shiftDate="@Model.ShiftDate.ToString("yyyy-MM-dd")" asp-fragment="closing-history">Volver al desglose del día</a>
-    <h1 class="display-6 my-3">Cierre #@Model.Id</h1>
-    @if(TempData["SuccessMessage"] is string success) { <p class="alert alert-success" role="status">@success</p> }
+<div class="container py-3" data-closing-report>
+    <a data-html2canvas-ignore asp-controller="Schedule" asp-action="Summary" asp-route-shiftDate="@Model.ShiftDate.ToString("yyyy-MM-dd")" asp-fragment="closing-history">Volver al desglose del día</a>
+    <partial name="_CopyClosing" model='($"cierre-turno-{Model.Id}-{Model.ShiftDate:yyyy-MM-dd}")' />
+    <h1 class="display-6 my-3">Cierre de turno #@Model.Id</h1>
+    @if(TempData["SuccessMessage"] is string success) { <p data-html2canvas-ignore class="alert alert-success" role="status">@success</p> }
     <p>@Model.ShiftDate.ToString("dd/MM/yyyy") · @Model.ClosedBy</p>
+    @if(ViewBag.CanEdit == true)
+    {
+        <a data-html2canvas-ignore class="btn btn-primary mb-3" asp-action="Index" asp-route-closeId="@Model.Id"
+           asp-route-shiftDate="@Model.ShiftDate.ToString("yyyy-MM-dd")" asp-route-edit="true">Editar cierre</a>
+    }
     <dl class="row">
         <dt class="col-7">Caja inicial</dt><dd class="col-5">@Model.InitialCash.ToCRC()</dd>
         @if(Model.DailyLotterySales is double banca)
         {
             <dt class="col-7">Banca (total del día)</dt><dd class="col-5">@banca.ToCRC()</dd>
         }
-        <dt class="col-7">Efectivo contado</dt><dd class="col-5">@((Model.CountedCash ?? Model.FinalCash).ToCRC())</dd>
+        <dt class="col-7">Efectivo</dt><dd class="col-5">@((Model.CountedCash ?? Model.FinalCash).ToCRC())</dd>
         <dt class="col-7">Quedó en caja</dt><dd class="col-5">@Model.FinalCash.ToCRC()</dd>
-        <dt class="col-7">Guardado aparte</dt><dd class="col-5">@Model.CashRemoved.ToCRC()</dd>
         <dt class="col-7">Proveedores inicial</dt><dd class="col-5">@Model.ProviderInitialCash.ToCRC()</dd>
         <dt class="col-7">Suma proveedores</dt><dd class="col-5">@Model.ProviderTotal.ToCRC()</dd>
         <dt class="col-7">Proveedores final</dt><dd class="col-5">@Model.ProviderFinalCash.ToCRC()</dd>

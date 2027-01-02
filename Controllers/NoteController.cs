@@ -52,7 +52,7 @@ namespace LaLlamaDelBosque.Controllers
             await next();
         }
 
-        public IActionResult Index(string? searchText, DateTime? shiftDate, NotePaymentMethod? paymentMethod, int? closeId, int? scheduleId)
+        public IActionResult Index(string? searchText, DateTime? shiftDate, NotePaymentMethod? paymentMethod, int? closeId, int? scheduleId, bool edit = false)
         {
             var selectedDate = shiftDate?.Date ?? _timeProvider.GetLocalNow().Date;
             if(!ModelState.IsValid)
@@ -64,6 +64,9 @@ namespace LaLlamaDelBosque.Controllers
 
             if(selectedClose is not null)
             {
+                ViewBag.CanEdit = CanEdit(selectedClose);
+                if(edit)
+                    return CanEdit(selectedClose) ? EditForm(selectedClose) : Conflict("El plazo para editar este cierre terminó.");
                 ViewBag.Payments = PaymentsFor(selectedDate, closeId);
                 return View("Receipt", selectedClose);
             }
@@ -104,9 +107,9 @@ namespace LaLlamaDelBosque.Controllers
             return Json(new { success = true });
         }
 
-        private void RecordCard(DateTime date, double total, bool? verified)
+        private void RecordCard(DateTime date, double total, bool? verified, CashRegisterClose? closing = null)
         {
-            var previous = PaymentsFor(date, null).Where(note => note.PaymentMethod == NotePaymentMethod.Tarjeta).ToList();
+            var previous = PaymentsFor(date, closing?.Id).Where(note => note.PaymentMethod == NotePaymentMethod.Tarjeta).ToList();
             if(total > 0 && previous.Count > 0 && total == Math.Round(previous.Sum(note => note.Value), 2))
             {
                 foreach(var note in previous)
@@ -118,8 +121,8 @@ namespace LaLlamaDelBosque.Controllers
                 foreach(var note in previous)
                     Notes.Remove(note);
                 if(total > 0)
-                    Notes.Add(new Note { Id = recordId, ShiftDate = date, ScheduleId = _scheduleId,
-                        Title = "Total de tarjeta", PaymentMethod = NotePaymentMethod.Tarjeta, Value = total, IsVerified = verified ?? false });
+                    Notes.Add(new Note { Id = recordId, ShiftDate = date, ScheduleId = closing?.ScheduleId ?? _scheduleId,
+                        CashCloseId = closing?.Id, Title = "Total de tarjeta", PaymentMethod = NotePaymentMethod.Tarjeta, Value = total, IsVerified = verified ?? false });
             }
         }
 
@@ -278,7 +281,22 @@ namespace LaLlamaDelBosque.Controllers
                 return BadRequest("La fecha o el cierre no es válido.");
 
             var scheduleId = FormScheduleId(collection);
-            if(closeId.HasValue || !OpenShift(date, scheduleId))
+            if(closeId.HasValue)
+            {
+                var saved = FindClose(date, closeId);
+                if(saved is null)
+                    return NotFound();
+                if(!CanEdit(saved))
+                    return Conflict("El plazo para editar este cierre terminó.");
+                if(!ReadAmounts(collection, saved, out var total))
+                    return EditForm(saved, collection);
+                if(collection.ContainsKey("cardTotal"))
+                    RecordCard(date, total, null, saved);
+                SaveCash();
+                TempData["SuccessMessage"] = "Cierre actualizado.";
+                return RedirectToAction(nameof(Index), new { shiftDate = DayKey(date), closeId });
+            }
+            if(!OpenShift(date, scheduleId))
                 return Conflict("El cierre solo se puede guardar desde un turno pendiente.");
             TryPendingShift(date, scheduleId!.Value, out var schedule, out var exit);
             var close = RecordedMovements(date);
@@ -290,12 +308,9 @@ namespace LaLlamaDelBosque.Controllers
             close.ClosedAt = _timeProvider.GetLocalNow().DateTime;
             close.DailyLotterySales = LotterySalesFor(date);
 
-            var card = collection["cardTotal"].ToString();
-            double cardTotal = 0;
-            var amountsValid = ReadCountAmounts(collection, close) && (card.Length == 0 || TryMoney(card, out cardTotal));
-            var error = !amountsValid ? "Revise los importes e indique cuánto efectivo contó." : null;
-            if(error is not null)
-                return ShowClosing(date, close, error, collection);
+            close.AccountsReceivable = Receivable();
+            if(!ReadAmounts(collection, close, out var cardTotal))
+                return ShowClosing(date, close, AmountError, collection);
 
             if(collection.ContainsKey("cardTotal"))
                 RecordCard(date, cardTotal, verified: null);
@@ -449,7 +464,25 @@ namespace LaLlamaDelBosque.Controllers
             return true;
         }
 
-        private static bool ReadCountAmounts(IFormCollection form, CashRegisterClose close)
+        private bool CanEdit(CashRegisterClose close) =>
+            (_timeProvider.GetLocalNow().Date - close.ClosedAt.Date).Days is 0 or 1;
+
+        private const string AmountError = "Revise los importes e indique cuánto efectivo contó.";
+
+        private IActionResult EditForm(CashRegisterClose close, IFormCollection? submitted = null)
+        {
+            ViewBag.Editing = true;
+            ViewBag.ScheduleId = close.ScheduleId;
+            ViewBag.Collaborators = new List<Worker>();
+            ViewBag.PendingWorkerName = close.ClosedBy;
+            ViewBag.PendingExit = close.ActualExit ?? close.ClosedAt;
+            ViewBag.Payments = PaymentsFor(close.ShiftDate.Date, close.Id);
+            ViewBag.SubmittedForm = submitted;
+            ViewBag.Error = submitted is null ? null : AmountError;
+            return View(nameof(Index), close);
+        }
+
+        private static bool ReadAmounts(IFormCollection form, CashRegisterClose close, out double cardTotal)
         {
             var valid = true;
             double Amount(string key)
@@ -463,9 +496,9 @@ namespace LaLlamaDelBosque.Controllers
 
             close.InitialCash = Amount("initialCash");
             close.FinalCash = Amount("finalCash");
-            close.AccountsReceivable = Receivable();
+            cardTotal = Amount("cardTotal");
             close.CountedCash = Amount("countedCash");
-            close.CashRemoved = Math.Max(0, Math.Round(close.CountedCash.Value - close.FinalCash, 2));
+            close.CashRemoved = close.CountedCash.Value;
             close.ProviderInitialCash = Amount("providerInitialCash");
             close.ProviderFinalCash = Amount("providerFinalCash");
             return valid && !string.IsNullOrWhiteSpace(form["countedCash"]);
