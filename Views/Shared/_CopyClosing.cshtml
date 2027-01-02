@@ -1,0 +1,10 @@
+@model string
+<div data-html2canvas-ignore class="d-flex flex-wrap align-items-center gap-2 my-3">
+    <button type="button" class="btn btn-sm btn-outline-secondary d-inline-flex align-items-center gap-1" data-copy-closing="@Model">
+        <span class="material-icons" style="font-size:18px" aria-hidden="true">content_copy</span>
+        Copiar imagen
+    </button>
+    <span class="small" role="status"></span>
+</div>
+<script defer src="~/lib/html2canvas/html2canvas.min.js" asp-append-version="true"></script>
+<script defer src="~/js/copy-closing.js" asp-append-version="true"></script>

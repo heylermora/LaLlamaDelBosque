@@ -83,12 +83,15 @@ public class ScheduleController(TimeProvider timeProvider) : Controller
         var activeMovements = dayShifts.ToDictionary(shift => shift.Id, shift => new CashRegisterClose
         {
             Providers = Cash.ShiftProviders.GetValueOrDefault(shift.Id) ?? [],
+            Prizes = Cash.ShiftPrizes.GetValueOrDefault(shift.Id) ?? [],
             PrizePayments = (Cash.ShiftPrizes.GetValueOrDefault(shift.Id) ?? []).Sum(prize => prize.CashPaid)
         });
         ViewBag.ActiveMovements = activeMovements;
         ViewBag.DayPrizeDrafts = activeMovements.Values.Sum(draft => draft.PrizePayments);
+        var unassigned = Cash.PendingProviders.GetValueOrDefault(date.ToString("yyyy-MM-dd")) ?? [];
+        ViewBag.UnassignedProviders = unassigned;
         ViewBag.DayProviderDrafts = activeMovements.Values.SelectMany(draft => draft.Providers)
-            .Concat(Cash.PendingProviders.GetValueOrDefault(date.ToString("yyyy-MM-dd")) ?? []).ToList();
+            .Concat(unassigned).ToList();
         return View(page, dayShifts);
     }
 
