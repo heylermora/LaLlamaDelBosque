@@ -1,10 +1,5 @@
 (() => {
-    const button = document.querySelector('[data-copy-closing]');
-    const report = document.querySelector('[data-closing-report]');
-    if (!button || !report) return;
-    const status = button.nextElementSibling;
-
-    async function render() {
+    async function render(report) {
         const canvas = await html2canvas(report, {
             backgroundColor: '#ffffff',
             scale: 2,
@@ -29,11 +24,17 @@
             canvas.toBlob(blob => blob ? resolve(blob) : reject(new Error('PNG')), 'image/png'));
     }
 
-    button.addEventListener('click', async () => {
+    document.addEventListener('click', async event => {
+        const button = event.target.closest('[data-copy-closing]');
+        if (!button || button.disabled) return;
+        const target = button.getAttribute('aria-controls');
+        const report = target ? document.getElementById(target) : document.querySelector('[data-closing-report]');
+        if (!report) return;
+        const status = button.nextElementSibling;
         button.disabled = true;
         status.textContent = 'Preparando imagen…';
         try {
-            const png = render();
+            const png = render(report);
             if (navigator.clipboard?.write && window.ClipboardItem) {
                 try {
                     // Safari requiere iniciar la copia durante el clic.

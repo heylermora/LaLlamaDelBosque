@@ -29,22 +29,6 @@
             <div><small>Último fondo que queda en caja</small><strong class="d-block">@(closings.LastOrDefault()?.FinalCash.ToCRC() ?? "—")</strong></div>
         </div>
         <p class="text-muted small">Los cobros y los pagos incluyen los movimientos guardados en turnos pendientes.</p>
-        <h2 class="h6">Detalle de SINPE (@sinpes.Count)</h2>
-        @if(sinpes.Count == 0) { <p class="small">Sin cobros SINPE.</p> }
-        <ul class="list-unstyled small">
-            @foreach(var note in sinpes)
-            {
-                var owner = closings.FirstOrDefault(c => c.Id == note.CashCloseId)?.ClosedBy
-                    ?? Model.FirstOrDefault(s => s.Id == note.ScheduleId)?.Name ?? "Sin turno";
-                <li class="d-flex justify-content-between gap-2 border-top py-2">
-                    <div class="text-break">
-                        <strong>#@note.Id · @note.CustomerName @note.Title</strong>
-                        <div>@owner · @(note.IsVerified ? "Comprobado" : "Por comprobar")</div>
-                    </div>
-                    <strong class="text-nowrap">@note.Value.ToCRC()</strong>
-                </li>
-            }
-        </ul>
         @if(Model.Any())
         {
             <h3 class="h6">Por turno</h3>
@@ -98,4 +82,34 @@
             </a>
         }
     </section>
+    @if(sinpes.Count > 0)
+    {
+        <section class="card card-body mt-3" id="sinpes-dia">
+            <h2 class="h5">SINPE del @date.ToString("dd/MM/yyyy") (@sinpes.Count)</h2>
+            <div data-html2canvas-ignore>
+                <button type="button" class="btn btn-sm btn-outline-secondary my-2"
+                        data-copy-closing="sinpes-@selected" aria-controls="sinpes-dia">Copiar todos los SINPE</button>
+                <span class="small" role="status"></span>
+            </div>
+            @foreach(var note in sinpes)
+            {
+                var owner = closings.FirstOrDefault(c => c.Id == note.CashCloseId)?.ClosedBy
+                    ?? Model.FirstOrDefault(s => s.Id == note.ScheduleId)?.Name ?? "Sin turno";
+                <article id="sinpe-@note.Id" class="border-top py-2">
+                    <div class="small">SINPE #@note.Id · @date.ToString("dd/MM/yyyy")</div>
+                    <div class="d-flex justify-content-between gap-2">
+                        <strong class="text-break">@note.CustomerName @note.Title</strong>
+                        <strong class="text-nowrap">@note.Value.ToCRC()</strong>
+                    </div>
+                    <div class="small">@owner · @(note.IsVerified ? "Comprobado" : "Por comprobar")</div>
+                    <div data-html2canvas-ignore>
+                        <button type="button" class="btn btn-sm btn-outline-secondary mt-1"
+                                data-copy-closing="sinpe-@note.Id-@selected" aria-controls="sinpe-@note.Id">Copiar este SINPE</button>
+                        <span class="small" role="status"></span>
+                    </div>
+                </article>
+            }
+            <strong class="border-top pt-2 text-end">Total SINPE @sinpes.Sum(n => n.Value).ToCRC()</strong>
+        </section>
+    }
 </div>
