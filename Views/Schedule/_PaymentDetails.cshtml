@@ -1,0 +1,27 @@
+@model CashRegisterClose
+@if(Model.Providers.Count > 0)
+{
+    <h4 class="small fw-bold mt-3 mb-1">Detalle de proveedores</h4>
+    <ul class="small list-unstyled mb-2">
+        @foreach(var payment in Model.Providers)
+        {
+            <li class="border-top py-1 d-flex justify-content-between gap-2">
+                <span class="text-break">@payment.Name @payment.Reference</span>
+                <span class="text-nowrap">@payment.Amount.ToCRC()</span>
+            </li>
+        }
+    </ul>
+}
+@if(Model.Prizes is { Count: > 0 })
+{
+    <h4 class="small fw-bold mt-3 mb-1">Detalle de premios</h4>
+    <ul class="small list-unstyled mb-2">
+        @foreach(var prize in Model.Prizes)
+        {
+            <li class="border-top py-1 d-flex justify-content-between gap-2">
+                <span class="text-break">@(string.IsNullOrWhiteSpace(prize.Name) ? "Premio" : prize.Name) @prize.ExternalReference</span>
+                <span class="text-nowrap">@prize.CashPaid.ToCRC()</span>
+            </li>
+        }
+    </ul>
+}

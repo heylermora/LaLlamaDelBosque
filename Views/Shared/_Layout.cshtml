@@ -1,4 +1,9 @@
-﻿<!DOCTYPE html>
+﻿@inject TimeProvider Clock
+@{
+    var onDuty = User.Identity?.IsAuthenticated == true
+        ? LaLlamaDelBosque.Services.ShiftStore.CurrentNames(Clock.GetLocalNow().DateTime) : "";
+}
+<!DOCTYPE html>
 <html lang="es">
 <head>
     <meta charset="utf-8" />
@@ -65,7 +70,7 @@
                             </ul>
                         </li>
                     </ul>
-                    <p class="nav navbar-text">¡Hola!</p>
+                    <p class="nav navbar-text mb-0">@(onDuty.Length == 0 ? "¡Hola!" : $"¡Hola, {onDuty}!")</p>
                 </div>
             </div>
         </nav>

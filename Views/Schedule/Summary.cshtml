@@ -7,6 +7,8 @@
     var selected = date.ToString("yyyy-MM-dd");
     var closings = (List<CashRegisterClose>)ViewBag.DailyClosings;
     var dayNotes = (List<Note>)ViewBag.DayNotes;
+    var sinpes = dayNotes.Where(n => n.PaymentMethod == NotePaymentMethod.SINPE).OrderBy(n => n.Id).ToList();
+    var unassigned = (List<ProviderExpense>)ViewBag.UnassignedProviders;
     var activeMovements = (Dictionary<int, CashRegisterClose>)ViewBag.ActiveMovements;
     var prizeDrafts = (double)ViewBag.DayPrizeDrafts;
     var providerDrafts = (List<ProviderExpense>)ViewBag.DayProviderDrafts;
@@ -19,7 +21,7 @@
     <section data-closing-report class="card card-body">
         <h1 class="h4">Caja del @date.ToString("dd/MM/yyyy")</h1>
         <div class="row row-cols-2 row-cols-md-3 g-3 my-1">
-            <div><small>Cobros SINPE</small><strong class="d-block">@dayNotes.Where(note => note.PaymentMethod == NotePaymentMethod.SINPE).Sum(note => note.Value).ToCRC()</strong></div>
+            <div><small>Cobros SINPE</small><strong class="d-block">@sinpes.Sum(note => note.Value).ToCRC()</strong></div>
             <div><small>Cobros con tarjeta</small><strong class="d-block">@dayNotes.Where(note => note.PaymentMethod == NotePaymentMethod.Tarjeta).Sum(note => note.Value).ToCRC()</strong></div>
             <div><small>Pagos a proveedores</small><strong class="d-block">@((closings.Sum(close => close.ProviderTotal) + providerDrafts.Sum(payment => payment.Amount)).ToCRC())</strong></div>
             <div><small>Premios en efectivo</small><strong class="d-block">@((closings.Sum(close => close.PrizePayments) + prizeDrafts).ToCRC())</strong></div>
@@ -27,6 +29,22 @@
             <div><small>Último fondo que queda en caja</small><strong class="d-block">@(closings.LastOrDefault()?.FinalCash.ToCRC() ?? "—")</strong></div>
         </div>
         <p class="text-muted small">Los cobros y los pagos incluyen los movimientos guardados en turnos pendientes.</p>
+        <h2 class="h6">Detalle de SINPE (@sinpes.Count)</h2>
+        @if(sinpes.Count == 0) { <p class="small">Sin cobros SINPE.</p> }
+        <ul class="list-unstyled small">
+            @foreach(var note in sinpes)
+            {
+                var owner = closings.FirstOrDefault(c => c.Id == note.CashCloseId)?.ClosedBy
+                    ?? Model.FirstOrDefault(s => s.Id == note.ScheduleId)?.Name ?? "Sin turno";
+                <li class="d-flex justify-content-between gap-2 border-top py-2">
+                    <div class="text-break">
+                        <strong>#@note.Id · @note.CustomerName @note.Title</strong>
+                        <div>@owner · @(note.IsVerified ? "Comprobado" : "Por comprobar")</div>
+                    </div>
+                    <strong class="text-nowrap">@note.Value.ToCRC()</strong>
+                </li>
+            }
+        </ul>
         @if(Model.Any())
         {
             <h3 class="h6">Por turno</h3>
@@ -52,6 +70,7 @@
                                     <dt class="col-7">Caja final</dt><dd class="col-5 text-end">@close.FinalCash.ToCRC()</dd>
                                 }
                             </dl>
+                            <partial name="_PaymentDetails" model="movement" />
                             @if(close is not null)
                             {
                                 <a data-html2canvas-ignore asp-controller="Note" asp-action="Index" asp-route-shiftDate="@selected" asp-route-closeId="@close.Id">Ver su cierre</a>
@@ -61,10 +80,19 @@
                 }
             </div>
         }
+        @if(unassigned.Count > 0)
+        {
+            <h3 class="h6">Pagos sin turno asignado</h3>
+            <partial name="_PaymentDetails" model="new CashRegisterClose { Providers = unassigned }" />
+        }
         <h3 class="h6">Cierres guardados</h3>
         @if(closings.Count == 0) { <p class="text-muted mb-0">Aún no hay cierres guardados.</p> }
         @foreach(var close in closings)
         {
+            @if(!Model.Any(s => s.Id == close.ScheduleId))
+            {
+                <partial name="_PaymentDetails" model="close" />
+            }
             <a class="py-2" data-closing-link asp-controller="Note" asp-action="Index" asp-route-shiftDate="@selected" asp-route-closeId="@close.Id">
                 Cierre #@close.Id · @close.ClosedBy
             </a>
